@@ -26,12 +26,19 @@ CREATE TABLE IF NOT EXISTS telemetry (
 )
 """
 
+# 「目录」：先按设备排、同一设备内再按时间排。
+# 查「某设备最近 24 小时」时，不用把全表翻一遍。
+INDEX_SQL = """
+CREATE INDEX IF NOT EXISTS idx_device_ts ON telemetry (device_id, ts)
+"""
+
 
 def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
     """打开数据库；如果 telemetry 表不存在就建出来。"""
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row      # 让查询结果能用 row["temp"] 取值
     conn.execute(CREATE_SQL)
+    conn.execute(INDEX_SQL)
     conn.commit()
     return conn
 
