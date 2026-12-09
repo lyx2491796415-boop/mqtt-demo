@@ -27,24 +27,27 @@
 ## 项目是什么
 
 **能远程控制的物联网设备监控平台**：
-设备上报 → MQTT(`broker.emqx.io:1883`) → Python 服务 → SQLite(按天分表) → 心跳超时判离线 → 告警 → Web 看板 → 反向控制。
+设备上报 → MQTT(`broker.emqx.io:1883`) → Python 服务 → SQLite（单表 + 索引，**已实测不需要分表**）→ 心跳超时判离线 → 告警 → Web 看板 → 反向控制。
 
 Topic 固定四段：`iotclass/byf/{设备ID}/telemetry`，**顺序不许改**（平台端按此切分）。
 
 ## 进度（2026-12-09）
 
 - ✅ 阶段 0：设备上报链路已通
-- ✅ 测试：`topic.py` 抽出主题拼装/解析，`tests/test_first.py` 参数化，6 个用例
-- ✅ 阶段 1（第一步）：`store.py` 建表 / 写入 / 查询，`04_store_demo.py` 验收通过
-- ✅ 测试夹具：`tests/test_store.py` 用 `tmp_path`，共 **10 passed**
-- ⬜ 当前任务：把 `03_subscriber.py` 接上 `store.save()` —— MQTT 收到即入库
-- ⬜ 之后：阶段 2 心跳超时判断与离线告警 → 阶段 3 看板 + 设备动作 → 阶段 4 测试覆盖核心链路
+- ✅ 阶段 1：`store.py` 建表/写入/查询；`03_subscriber.py` 收到即入库；真实 MQTT 数据已验证
+- ✅ 测试：14 个用例（主题参数化 / 存储 / 订阅端解析入库）
+- ✅ 索引 `(device_id, ts)`，压测见 `06_bench.py` 与 README
+- ✅ 文档：README、`docs/architecture.md`（Mermaid 架构图）
+- ⬜ **当前任务：阶段 2-A** —— 建 `devices` 表 + 每条消息更新最后上报时间 + 提供「查离线设备」的函数 + 测试
+- ⬜ 之后：阶段 2-B 巡检告警（控制台）→ 阶段 3 看板 → 阶段 4 弱网/去重测试
 
 ## 代码约定
 
 - 主题只允许通过 `topic.build_topic()` 生成、`topic.parse_topic()` 解析，不要各处手写字符串
 - 数据库只允许通过 `store.connect/save/recent` 读写，不要各处自己拼 SQL
+- 新增表也放进 `store.py`，跟现有表结构放在一起
 - 测试放 `tests/`，文件名 `test_*.py`；不要写真实数据库文件，用 `tmp_path`
+- **一次只做一小步，做完停下等验收**，不要顺手把下一阶段也做了
 - 验收标准写进 `## 进度` 这一节
 
 ## 你怎么做
