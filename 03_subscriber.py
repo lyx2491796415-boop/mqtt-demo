@@ -1,10 +1,11 @@
 """
-03_subscriber.py —— 模拟「平台端」接收设备数据
+03_subscriber.py —— 平台端：接收设备数据并写入数据库
 
 单独开一个窗口跑它，再开另一个窗口跑 02_device_sim.py，
-你就能看到：一个窗口在发，另一个窗口在收。
+你会看到：一个窗口在发，另一个窗口在收，而且**每条都存进了数据库**。
 
-这就是「设备」和「平台」分离的真正样子。
+跑完后关掉两个窗口，再跑 04_store_demo.py，能看到数据还在。
+
 按 Ctrl+C 停止。
 
 用法：
@@ -16,12 +17,48 @@ import time
 
 import paho.mqtt.client as mqtt
 
+import store
+import topic
+
 BROKER = "broker.emqx.io"
 PORT = 1883
 TOPIC = "iotclass/byf/+/telemetry"     # 加号是通配符：订阅所有设备的遥测
 CLIENT_ID = "platform-sub"
 
 count = 0
+conn = None          # 数据库连接，在 main() 里创建
+
+
+def handle_message(conn, topic_str: str, payload: bytes):
+    """把一条消息落库。成功返回记录 id，不合规返回 None。
+
+    为什么单独抽成函数：这样测试可以直接调用它，
+    不用真的连 MQTT 服务器——测起来快、也不受网络影响。
+    """
+    try:
+        data = json.loads(payload.decode("utf-8"))
+    except Exception:
+        print(f"[跳过] 不是合法 JSON: {payload[:60]!r}")
+        return None
+
+    try:
+        info = topic.parse_topic(topic_str)
+    except ValueError as exc:
+        print(f"[跳过] 主题不合规: {exc}")
+        return None
+
+    device = data.get("device") or info["device_id"]
+
+    row_id = store.save(
+        conn,
+        device,
+        temp=data.get("temp"),
+        humi=data.get("humi"),
+        seq=data.get("seq"),
+    )
+    print(f"[入库] id={row_id}  device={device}  "
+          f"temp={data.get('temp')}°C  humi={data.get('humi')}%  seq={data.get('seq')}")
+    return row_id
 
 
 def on_connect(client, userdata, flags, reason_code, properties):
@@ -37,19 +74,13 @@ def on_connect(client, userdata, flags, reason_code, properties):
 def on_message(client, userdata, msg):
     global count
     count += 1
-    try:
-        d = json.loads(msg.payload.decode("utf-8"))
-    except Exception:
-        print(f"[收到] 非 JSON 消息: {msg.payload[:60]}")
-        return
-
-    device = d.get("device", "?")
-    print(f"[{count:03d}] {time.strftime('%H:%M:%S')}  来自 {device:<10} "
-          f"temp={d.get('temp')}°C  humi={d.get('humi')}%  seq={d.get('seq')}")
-    print(f"        原始主题: {msg.topic}")
+    handle_message(conn, msg.topic, msg.payload)
 
 
 def main():
+    global conn
+    conn = store.connect()
+
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=CLIENT_ID)
     client.on_connect = on_connect
     client.on_message = on_message
@@ -58,9 +89,10 @@ def main():
     try:
         client.loop_forever()      # 阻塞在这里，一直收
     except KeyboardInterrupt:
-        print(f"\n[停止] 共收到 {count} 条消息")
+        print(f"\n[停止] 共收到 {count} 条消息，已全部写入数据库")
     finally:
         client.disconnect()
+        conn.close()
 
 
 if __name__ == "__main__":
