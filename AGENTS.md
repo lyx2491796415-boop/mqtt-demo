@@ -40,8 +40,9 @@ Topic 固定四段：`iotclass/byf/{设备ID}/telemetry`，**顺序不许改**�
 - ✅ 文档：README、`docs/architecture.md`（Mermaid 架构图）
 - ✅ 阶段 2-A（`723a90d`）：`devices` 表 + `save()` 内 upsert + `offline_devices()`
 - ✅ 缺陷修复（`c02ff58`）：非对象 JSON / 身份只认主题 / 入库异常 / 计数诚实，**22 个用例**
-- ⬜ **当前任务：阶段 2-B** —— 巡检循环 + 告警去重（`alerted_at`），只打印到控制台
-- ⬜ 之后：阶段 3 看板 → 阶段 4 弱网/去重测试
+- ✅ 阶段 2-B（`cfdd83c`）：巡检 + 告警去重，26 个用例；**已手动验收**（停设备 → 告警一次 → 再跑不重复）
+- ⬜ **当前任务：阶段 2-C** —— 把控制台告警改成推到 Telegram（需要 Bot Token，放 `.env`）
+- ⬜ 之后：阶段 3 Web 看板 → 阶段 4 弱网/去重测试
 
 ## 已修复的缺陷（留档，别再犯）
 
