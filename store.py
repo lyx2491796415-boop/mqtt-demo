@@ -1,0 +1,64 @@
+"""SQLite 存储层：遥测数据的表结构与读写函数。
+
+只做三件事：
+1. connect()  —— 打开数据库（没有表就建）
+2. save()     —— 写入一条遥测记录
+3. recent()   —— 查出最近几条
+
+为什么单独放一个文件：以后设备端、平台端、测试都调这里的函数，
+表结构只改一处，不会三处对不上。
+"""
+
+import sqlite3
+from datetime import datetime, timezone
+
+DB_PATH = "telemetry.db"
+
+# 一张表：每条遥测一行
+CREATE_SQL = """
+CREATE TABLE IF NOT EXISTS telemetry (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id TEXT    NOT NULL,
+    ts        TEXT    NOT NULL,
+    temp      REAL,
+    humi      REAL,
+    seq       INTEGER
+)
+"""
+
+
+def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
+    """打开数据库；如果 telemetry 表不存在就建出来。"""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row      # 让查询结果能用 row["temp"] 取值
+    conn.execute(CREATE_SQL)
+    conn.commit()
+    return conn
+
+
+def save(conn, device_id, temp, humi=None, seq=None, ts=None) -> int:
+    """写入一条遥测记录，返回它的 id。"""
+    if ts is None:
+        ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    cur = conn.execute(
+        "INSERT INTO telemetry (device_id, ts, temp, humi, seq) VALUES (?, ?, ?, ?, ?)",
+        (device_id, ts, temp, humi, seq),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def recent(conn, device_id=None, limit=10) -> list[dict]:
+    """取最近 limit 条记录，新的在前。"""
+    if device_id is None:
+        rows = conn.execute(
+            "SELECT * FROM telemetry ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM telemetry WHERE device_id = ? ORDER BY id DESC LIMIT ?",
+            (device_id, limit),
+        ).fetchall()
+
+    return [dict(row) for row in rows]

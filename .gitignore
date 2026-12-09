@@ -5,6 +5,10 @@ __pycache__/
 .venv/
 venv/
 
+# 本地数据库
+*.db
+*.db-journal
+
 # 测试缓存
 .pytest_cache/
 .coverage

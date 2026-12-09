@@ -34,15 +34,18 @@ Topic 固定四段：`iotclass/byf/{设备ID}/telemetry`，**顺序不许改**�
 ## 进度（2026-12-09）
 
 - ✅ 阶段 0：设备上报链路已通
-- ✅ 测试：`topic.py` 抽出主题拼装/解析，`tests/test_first.py` 参数化，**6 passed**
-  （4 台设备的正向用例 + 2 个非法设备 ID 的负向用例）
-- ⬜ 当前任务：**阶段 1** —— SQLite 建表，写入第一条遥测记录
-- ⬜ 之后：阶段 2 在线判断与告警 → 阶段 3 看板 + 设备动作 → 阶段 4 测试覆盖核心链路
+- ✅ 测试：`topic.py` 抽出主题拼装/解析，`tests/test_first.py` 参数化，6 个用例
+- ✅ 阶段 1（第一步）：`store.py` 建表 / 写入 / 查询，`04_store_demo.py` 验收通过
+- ✅ 测试夹具：`tests/test_store.py` 用 `tmp_path`，共 **10 passed**
+- ⬜ 当前任务：把 `03_subscriber.py` 接上 `store.save()` —— MQTT 收到即入库
+- ⬜ 之后：阶段 2 心跳超时判断与离线告警 → 阶段 3 看板 + 设备动作 → 阶段 4 测试覆盖核心链路
 
 ## 代码约定
 
 - 主题只允许通过 `topic.build_topic()` 生成、`topic.parse_topic()` 解析，不要各处手写字符串
-- 测试放 `tests/`，文件名 `test_*.py`；验收标准写进 `## 进度` 这一节
+- 数据库只允许通过 `store.connect/save/recent` 读写，不要各处自己拼 SQL
+- 测试放 `tests/`，文件名 `test_*.py`；不要写真实数据库文件，用 `tmp_path`
+- 验收标准写进 `## 进度` 这一节
 
 ## 你怎么做
 
