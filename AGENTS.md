@@ -38,13 +38,14 @@ Topic 固定四段：`iotclass/byf/{设备ID}/telemetry`，**顺序不许改**�
 - ✅ 测试：14 个用例（主题参数化 / 存储 / 订阅端解析入库）
 - ✅ 索引 `(device_id, ts)`，压测见 `06_bench.py` 与 README
 - ✅ 文档：README、`docs/architecture.md`（Mermaid 架构图）
-- ✅ 阶段 2-A（`723a90d`）：`devices` 表 + `save()` 内 upsert + `offline_devices()`，17 个用例
-- ⬜ **当前任务：先修下面的「已知待修问题」，再做阶段 2-B 巡检告警**
-- ⬜ 之后：阶段 2-B 巡检告警（控制台）→ 阶段 3 看板 → 阶段 4 弱网/去重测试
+- ✅ 阶段 2-A（`723a90d`）：`devices` 表 + `save()` 内 upsert + `offline_devices()`
+- ✅ 缺陷修复（`c02ff58`）：非对象 JSON / 身份只认主题 / 入库异常 / 计数诚实，**22 个用例**
+- ⬜ **当前任务：阶段 2-B** —— 巡检循环 + 告警去重（`alerted_at`），只打印到控制台
+- ⬜ 之后：阶段 3 看板 → 阶段 4 弱网/去重测试
 
-## 已知待修问题（评审发现，尚未修）
+## 已修复的缺陷（留档，别再犯）
 
-> 这几条是 Codex 审查 `03_subscriber.py` 时发现的真实缺陷，**修之前不要往下做阶段 2-B**。
+> 这几条由 Codex 审查发现，已在 `c02ff58` 修复。**以后改 `handle_message` 不要退回这些写法。**
 
 - [x] `handle_message()`：`json.loads` 的结果没有校验是不是 dict，收到 `null` / 数组 / 字符串会抛 `AttributeError`
 - [x] `handle_message()`：`device` 取自 payload，可被伪造（主题说 A、payload 说 B，数据就存到 B 名下）。**身份只认 `topic.parse_topic()`**
