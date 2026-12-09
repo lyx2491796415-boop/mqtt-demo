@@ -36,7 +36,8 @@ CREATE_DEVICES_SQL = """
 CREATE TABLE IF NOT EXISTS devices (
     device_id  TEXT PRIMARY KEY,
     first_seen TEXT NOT NULL,
-    last_seen  TEXT NOT NULL
+    last_seen  TEXT NOT NULL,
+    alerted_at TEXT DEFAULT NULL
 )
 """
 
@@ -48,6 +49,9 @@ def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
     conn.execute(CREATE_SQL)
     conn.execute(INDEX_SQL)
     conn.execute(CREATE_DEVICES_SQL)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(devices)")}
+    if "alerted_at" not in columns:
+        conn.execute("ALTER TABLE devices ADD COLUMN alerted_at TEXT DEFAULT NULL")
     conn.commit()
     return conn
 
@@ -65,7 +69,9 @@ def save(conn, device_id, temp, humi=None, seq=None, ts=None) -> int:
         """
         INSERT INTO devices (device_id, first_seen, last_seen)
         VALUES (?, ?, ?)
-        ON CONFLICT(device_id) DO UPDATE SET last_seen = excluded.last_seen
+        ON CONFLICT(device_id) DO UPDATE SET
+            last_seen = excluded.last_seen,
+            alerted_at = NULL
         """,
         (device_id, ts, ts),
     )
@@ -92,10 +98,23 @@ def offline_devices(conn, timeout_seconds=180, now=None) -> list[dict]:
     """返回达到或超过超时时间未上报的设备。"""
     if now is None:
         now = datetime.now(timezone.utc)
-    rows = conn.execute("SELECT * FROM devices ORDER BY last_seen").fetchall()
+    rows = conn.execute(
+        "SELECT * FROM devices WHERE alerted_at IS NULL ORDER BY last_seen"
+    ).fetchall()
     offline = []
     for row in rows:
         last_seen = datetime.fromisoformat(row["last_seen"])
         if now - last_seen >= timedelta(seconds=timeout_seconds):
             offline.append(dict(row))
     return offline
+
+
+def mark_alerted(conn, device_id, alerted_at=None):
+    """记录设备本次离线告警时间。"""
+    if alerted_at is None:
+        alerted_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    conn.execute(
+        "UPDATE devices SET alerted_at = ? WHERE device_id = ?",
+        (alerted_at, device_id),
+    )
+    conn.commit()

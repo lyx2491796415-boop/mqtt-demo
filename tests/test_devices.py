@@ -16,6 +16,7 @@ def test_save_creates_and_updates_device(tmp_path):
         "device_id": "esp32-001",
         "first_seen": first,
         "last_seen": second,
+        "alerted_at": None,
     }
 
 
@@ -39,3 +40,17 @@ def test_exact_timeout_is_offline(tmp_path):
     rows = store.offline_devices(conn, timeout_seconds=180, now=now)
 
     assert [row["device_id"] for row in rows] == ["edge-device"]
+
+
+def test_old_devices_table_gets_alerted_at_column(tmp_path):
+    db_path = tmp_path / "old.db"
+    conn = store.sqlite3.connect(str(db_path))
+    conn.execute("CREATE TABLE devices (device_id TEXT PRIMARY KEY, first_seen TEXT, last_seen TEXT)")
+    conn.execute("INSERT INTO devices VALUES (?, ?, ?)", ("old-device", "a", "b"))
+    conn.commit()
+    conn.close()
+
+    conn = store.connect(str(db_path))
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(devices)")}
+    assert "alerted_at" in columns
+    assert conn.execute("SELECT device_id FROM devices").fetchone()[0] == "old-device"
