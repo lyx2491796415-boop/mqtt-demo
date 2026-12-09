@@ -1,6 +1,6 @@
 """SQLite 存储层：遥测数据的表结构与读写函数。
 
-只做三件事：
+主要负责三类事情：
 1. connect()  —— 打开数据库（没有表就建）
 2. save()     —— 写入一条遥测记录
 3. recent()   —— 查出最近几条
@@ -10,7 +10,7 @@
 """
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 DB_PATH = "telemetry.db"
 
@@ -32,6 +32,14 @@ INDEX_SQL = """
 CREATE INDEX IF NOT EXISTS idx_device_ts ON telemetry (device_id, ts)
 """
 
+CREATE_DEVICES_SQL = """
+CREATE TABLE IF NOT EXISTS devices (
+    device_id  TEXT PRIMARY KEY,
+    first_seen TEXT NOT NULL,
+    last_seen  TEXT NOT NULL
+)
+"""
+
 
 def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
     """打开数据库；如果 telemetry 表不存在就建出来。"""
@@ -39,6 +47,7 @@ def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row      # 让查询结果能用 row["temp"] 取值
     conn.execute(CREATE_SQL)
     conn.execute(INDEX_SQL)
+    conn.execute(CREATE_DEVICES_SQL)
     conn.commit()
     return conn
 
@@ -51,6 +60,14 @@ def save(conn, device_id, temp, humi=None, seq=None, ts=None) -> int:
     cur = conn.execute(
         "INSERT INTO telemetry (device_id, ts, temp, humi, seq) VALUES (?, ?, ?, ?, ?)",
         (device_id, ts, temp, humi, seq),
+    )
+    conn.execute(
+        """
+        INSERT INTO devices (device_id, first_seen, last_seen)
+        VALUES (?, ?, ?)
+        ON CONFLICT(device_id) DO UPDATE SET last_seen = excluded.last_seen
+        """,
+        (device_id, ts, ts),
     )
     conn.commit()
     return cur.lastrowid
@@ -69,3 +86,16 @@ def recent(conn, device_id=None, limit=10) -> list[dict]:
         ).fetchall()
 
     return [dict(row) for row in rows]
+
+
+def offline_devices(conn, timeout_seconds=180, now=None) -> list[dict]:
+    """返回达到或超过超时时间未上报的设备。"""
+    if now is None:
+        now = datetime.now(timezone.utc)
+    rows = conn.execute("SELECT * FROM devices ORDER BY last_seen").fetchall()
+    offline = []
+    for row in rows:
+        last_seen = datetime.fromisoformat(row["last_seen"])
+        if now - last_seen >= timedelta(seconds=timeout_seconds):
+            offline.append(dict(row))
+    return offline
