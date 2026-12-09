@@ -46,10 +46,10 @@ Topic 固定四段：`iotclass/byf/{设备ID}/telemetry`，**顺序不许改**�
 
 > 这几条是 Codex 审查 `03_subscriber.py` 时发现的真实缺陷，**修之前不要往下做阶段 2-B**。
 
-- [ ] `handle_message()`：`json.loads` 的结果没有校验是不是 dict，收到 `null` / 数组 / 字符串会抛 `AttributeError`
-- [ ] `handle_message()`：`device` 取自 payload，可被伪造（主题说 A、payload 说 B，数据就存到 B 名下）。**身份只认 `topic.parse_topic()`**
-- [ ] `handle_message()`：`store.save()` 没捕获 `sqlite3.Error`，入库失败时数据丢失但仍打印「[入库]」
-- [ ] 计数不诚实：Ctrl+C 时说「已全部写入数据库」，实际可能有失败/跳过
+- [x] `handle_message()`：`json.loads` 的结果没有校验是不是 dict，收到 `null` / 数组 / 字符串会抛 `AttributeError`
+- [x] `handle_message()`：`device` 取自 payload，可被伪造（主题说 A、payload 说 B，数据就存到 B 名下）。**身份只认 `topic.parse_topic()`**
+- [x] `handle_message()`：`store.save()` 没捕获 `sqlite3.Error`，入库失败时数据丢失但仍打印「[入库]」
+- [x] 计数不诚实：Ctrl+C 时说「已全部写入数据库」，实际可能有失败/跳过
 
 ## 代码约定
 

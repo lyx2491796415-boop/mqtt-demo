@@ -13,6 +13,7 @@
 """
 
 import json
+import sqlite3
 import time
 
 import paho.mqtt.client as mqtt
@@ -25,7 +26,9 @@ PORT = 1883
 TOPIC = "iotclass/byf/+/telemetry"     # 加号是通配符：订阅所有设备的遥测
 CLIENT_ID = "platform-sub"
 
-count = 0
+received_count = 0
+saved_count = 0
+skipped_count = 0
 conn = None          # 数据库连接，在 main() 里创建
 
 
@@ -41,21 +44,34 @@ def handle_message(conn, topic_str: str, payload: bytes):
         print(f"[跳过] 不是合法 JSON: {payload[:60]!r}")
         return None
 
+    if not isinstance(data, dict):
+        print(f"[跳过] JSON 顶层必须是对象，实际是 {type(data).__name__}")
+        return None
+
     try:
         info = topic.parse_topic(topic_str)
     except ValueError as exc:
         print(f"[跳过] 主题不合规: {exc}")
         return None
 
-    device = data.get("device") or info["device_id"]
+    # payload 是不可信输入，主题是 MQTT 连接层带出来的设备身份。
+    device = info["device_id"]
+    if "device" in data and data["device"] != device:
+        print(f"[跳过] 设备身份不一致: 主题={topic_str}  "
+              f"payload device={data['device']!r}  主题设备={device!r}")
+        return None
 
-    row_id = store.save(
-        conn,
-        device,
-        temp=data.get("temp"),
-        humi=data.get("humi"),
-        seq=data.get("seq"),
-    )
+    try:
+        row_id = store.save(
+            conn,
+            device,
+            temp=data.get("temp"),
+            humi=data.get("humi"),
+            seq=data.get("seq"),
+        )
+    except sqlite3.Error as exc:
+        print(f"[失败] 入库异常: {exc}  原始主题={topic_str}")
+        return None
     print(f"[入库] id={row_id}  device={device}  "
           f"temp={data.get('temp')}°C  humi={data.get('humi')}%  seq={data.get('seq')}")
     return row_id
@@ -72,9 +88,12 @@ def on_connect(client, userdata, flags, reason_code, properties):
 
 
 def on_message(client, userdata, msg):
-    global count
-    count += 1
-    handle_message(conn, msg.topic, msg.payload)
+    global received_count, saved_count, skipped_count
+    received_count += 1
+    if handle_message(conn, msg.topic, msg.payload) is None:
+        skipped_count += 1
+    else:
+        saved_count += 1
 
 
 def main():
@@ -89,7 +108,8 @@ def main():
     try:
         client.loop_forever()      # 阻塞在这里，一直收
     except KeyboardInterrupt:
-        print(f"\n[停止] 共收到 {count} 条消息，已全部写入数据库")
+        print(f"\n[停止] 共收到 {received_count} 条消息，"
+              f"入库 {saved_count} 条，跳过 {skipped_count} 条")
     finally:
         client.disconnect()
         conn.close()
