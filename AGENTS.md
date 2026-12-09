@@ -38,8 +38,18 @@ Topic 固定四段：`iotclass/byf/{设备ID}/telemetry`，**顺序不许改**�
 - ✅ 测试：14 个用例（主题参数化 / 存储 / 订阅端解析入库）
 - ✅ 索引 `(device_id, ts)`，压测见 `06_bench.py` 与 README
 - ✅ 文档：README、`docs/architecture.md`（Mermaid 架构图）
-- ⬜ **当前任务：阶段 2-A** —— 建 `devices` 表 + 每条消息更新最后上报时间 + 提供「查离线设备」的函数 + 测试
+- ✅ 阶段 2-A（`723a90d`）：`devices` 表 + `save()` 内 upsert + `offline_devices()`，17 个用例
+- ⬜ **当前任务：先修下面的「已知待修问题」，再做阶段 2-B 巡检告警**
 - ⬜ 之后：阶段 2-B 巡检告警（控制台）→ 阶段 3 看板 → 阶段 4 弱网/去重测试
+
+## 已知待修问题（评审发现，尚未修）
+
+> 这几条是 Codex 审查 `03_subscriber.py` 时发现的真实缺陷，**修之前不要往下做阶段 2-B**。
+
+- [ ] `handle_message()`：`json.loads` 的结果没有校验是不是 dict，收到 `null` / 数组 / 字符串会抛 `AttributeError`
+- [ ] `handle_message()`：`device` 取自 payload，可被伪造（主题说 A、payload 说 B，数据就存到 B 名下）。**身份只认 `topic.parse_topic()`**
+- [ ] `handle_message()`：`store.save()` 没捕获 `sqlite3.Error`，入库失败时数据丢失但仍打印「[入库]」
+- [ ] 计数不诚实：Ctrl+C 时说「已全部写入数据库」，实际可能有失败/跳过
 
 ## 代码约定
 
