@@ -158,8 +158,57 @@ python -m pytest -v
 
 ---
 
+## 部署到云服务器（7×24 运行）
+
+本项目已实测部署在 1 核 1G 的 Ubuntu 24.04 上（与代理服务共存）。
+
+```bash
+# 1. 环境（Ubuntu 24.04 自带 Python 3.12）
+apt-get install -y git python3-venv
+cd /root && git clone https://github.com/lyx2491796415-boop/mqtt-demo.git
+cd mqtt-demo && python3 -m venv .venv && .venv/bin/pip install paho-mqtt
+
+# 2. 配置（Token 只写在服务器上，不进 git）
+#    用 printf/read 写 .env，避免编辑器操作失误
+#    TELEGRAM_PROXY 留空（境外服务器直连 Telegram）
+
+# 3. 两个 systemd 服务，崩了自动重启、开机自动启动
+systemctl enable --now iot-collector iot-alert
+systemctl is-active iot-collector iot-alert   # 期望 active / active
+```
+
+服务配置要点（完整 unit 见服务器 `/etc/systemd/system/`）：
+
+| 配置 | 作用 |
+|---|---|
+| `Restart=always` + `RestartSec=5` | 进程崩了 5 秒后自动拉起 |
+| `WorkingDirectory=/root/mqtt-demo` | 保证 `telemetry.db` 落在固定位置 |
+| `Environment=PYTHONUNBUFFERED=1` | **必须加**，否则日志被缓冲、几小时看不到内容 |
+| `StandardOutput=append:.../logs/*.log` | 输出落文件，不依赖 SSH 窗口 |
+
+排查命令：
+
+```bash
+systemctl status iot-collector --no-pager
+tail -f /root/mqtt-demo/logs/collector.log
+journalctl -u iot-collector -n 50 --no-pager
+```
+
+### 部署时踩过的坑
+
+| 坑 | 现象 | 解决 |
+|---|---|---|
+| 本地只 `commit` 没 `push` | 服务器 `git pull` 拿不到新代码，报 `No module named notify` | 改完必须 `git push`，服务器才能拉到 |
+| `python3-venv` 没装 | `ensurepip is not available` | `apt-get install -y python3.12-venv` |
+| Python 输出被缓冲 | 日志文件长时间为空 | `Environment=PYTHONUNBUFFERED=1` |
+| `.env` 拖拽上传失败 | `sed: can't read .env` | 改用 `read -r T` + `printf` 在服务器上生成 |
+| Token 截图外泄 | Telegram 返回 `401 Unauthorized` | 用 BotFather `/revoke` 换新，**永远不要把 Token 发出去** |
+| 新机器人没 `/start` | `400 chat not found` | 先给机器人发一条消息，它才有资格回你 |
+
+---
+
 ## 下一步
 
-1. **阶段 2**：`devices` 表记录最后上报时间，超 3 分钟无消息判离线，推送告警
-2. **阶段 3**：Vue + ECharts 看板，显示实时曲线与设备状态
-3. **阶段 4**：MQTT 弱网 / 重连 / 重复投递的测试
+1. **阶段 3**：Vue + ECharts 看板，显示实时曲线与设备状态
+2. **阶段 4**：MQTT 弱网 / 重连 / 重复投递的测试（`(device_id, seq)` 唯一约束去重）
+3. 远程控制：网页下发命令 → 设备执行动作

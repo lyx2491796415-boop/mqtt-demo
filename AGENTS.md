@@ -41,8 +41,11 @@ Topic 固定四段：`iotclass/byf/{设备ID}/telemetry`，**顺序不许改**�
 - ✅ 阶段 2-A（`723a90d`）：`devices` 表 + `save()` 内 upsert + `offline_devices()`
 - ✅ 缺陷修复（`c02ff58`）：非对象 JSON / 身份只认主题 / 入库异常 / 计数诚实，**22 个用例**
 - ✅ 阶段 2-B（`cfdd83c`）：巡检 + 告警去重，26 个用例；**已手动验收**（停设备 → 告警一次 → 再跑不重复）
-- ⬜ **当前任务：阶段 2-C** —— 把控制台告警改成推到 Telegram（需要 Bot Token，放 `.env`）
-- ⬜ 之后：阶段 3 Web 看板 → 阶段 4 弱网/去重测试
+- ✅ 阶段 2-C（`96e366e`）：告警推送到 Telegram（`notify.py`，走代理，失败不影响巡检），33 个用例；**已真机验证**
+- ✅ **已部署上线**：RackNerd 1C1G / Ubuntu 24.04 洛杉矶，systemd 两个服务（`iot-collector`、`iot-alert`），`Restart=always` + 开机自启；跨机器链路已实测（本地设备 → MQTT → VPS 入库 → 手机告警）
+- ⬜ **当前任务：阶段 3** —— Vue + ECharts 看板（设备列表、实时曲线、在线状态）
+- ⬜ 之后：阶段 4 弱网/去重测试；远程控制
+- 📌 部署经验与踩坑记录见 `README.md` 的「部署到云服务器」一节
 
 ## 已修复的缺陷（留档，别再犯）
 
