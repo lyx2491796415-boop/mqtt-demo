@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DB_PATH = "telemetry.db"
+OFFLINE_TIMEOUT_SECONDS = 180
 
 # 一张表：每条遥测一行
 CREATE_SQL = """
@@ -119,7 +120,28 @@ def recent(conn, device_id=None, limit=10) -> list[dict]:
     return [dict(row) for row in rows]
 
 
-def offline_devices(conn, timeout_seconds=180, now=None) -> list[dict]:
+def telemetry_between(conn, device_id, start, end, limit) -> list[dict] | None:
+    """返回时间窗口内最新的记录，设备不存在时返回 None。"""
+    if conn.execute("SELECT 1 FROM devices WHERE device_id = ?", (device_id,)).fetchone() is None:
+        return None
+    rows = conn.execute(
+        """
+        SELECT ts, temp, humi, seq FROM telemetry
+        WHERE device_id = ? AND ts >= ? AND ts <= ?
+        ORDER BY ts DESC, id DESC LIMIT ?
+        """,
+        (device_id, start.isoformat(), end.isoformat(), limit),
+    )
+    return [dict(row) for row in rows]
+
+
+def is_offline(last_seen, now, timeout_seconds=None) -> bool:
+    if timeout_seconds is None:
+        timeout_seconds = OFFLINE_TIMEOUT_SECONDS
+    return now - datetime.fromisoformat(last_seen) >= timedelta(seconds=timeout_seconds)
+
+
+def offline_devices(conn, timeout_seconds=None, now=None) -> list[dict]:
     """返回达到或超过超时时间未上报的设备。"""
     if now is None:
         now = datetime.now(timezone.utc)
@@ -128,8 +150,7 @@ def offline_devices(conn, timeout_seconds=180, now=None) -> list[dict]:
     ).fetchall()
     offline = []
     for row in rows:
-        last_seen = datetime.fromisoformat(row["last_seen"])
-        if now - last_seen >= timedelta(seconds=timeout_seconds):
+        if is_offline(row["last_seen"], now, timeout_seconds):
             offline.append(dict(row))
     return offline
 

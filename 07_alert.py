@@ -27,7 +27,7 @@ def format_alert(device, now, last_seen) -> str:
     )
 
 
-def check_once(conn, timeout_seconds=180, now=None, notifier=None):
+def check_once(conn, timeout_seconds=None, now=None, notifier=None):
     """检查一次并告警，返回本次告警的设备 ID 列表。
 
     notifier：一个接收文本、返回 bool 的函数。传 None 就只打印。

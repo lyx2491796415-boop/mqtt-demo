@@ -1,5 +1,6 @@
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from importlib import import_module
 
 import pytest
 from fastapi.testclient import TestClient
@@ -55,3 +56,63 @@ def test_missing_database_is_not_created(tmp_path):
     with TestClient(create_app(path)) as client:
         assert client.get("/api/devices").status_code == 503
     assert not path.exists()
+
+
+def test_telemetry_query_and_empty_window(client):
+    response = client.get("/api/devices/online/telemetry?minutes=60")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["device_id"] == "online"
+    assert body["minutes"] == 60
+    assert [item["temp"] for item in body["items"]] == [24, 25]
+    assert body["truncated"] is False
+
+    response = client.get("/api/devices/offline/telemetry")
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+
+
+def test_telemetry_is_truncated(client):
+    response = client.get("/api/devices/online/telemetry?minutes=10080&limit=1")
+    assert response.status_code == 200
+    assert [item["temp"] for item in response.json()["items"]] == [25]
+    assert response.json()["truncated"] is True
+
+
+def test_telemetry_limit_is_capped(tmp_path):
+    path = tmp_path / "many.db"
+    ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with closing(store.connect(path)) as conn, conn:
+        store.save(conn, "device", 20, seq=0, ts=ts)
+        conn.executemany(
+            "INSERT INTO telemetry (device_id, ts, seq) VALUES (?, ?, ?)",
+            (("device", ts, seq) for seq in range(1, 2001)),
+        )
+    with TestClient(create_app(path)) as client:
+        response = client.get("/api/devices/device/telemetry?limit=9999")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["truncated"] is True
+    assert [item["seq"] for item in body["items"]] == list(range(1, 2001))
+
+
+@pytest.mark.parametrize("query", ["minutes=0", "minutes=10081", "minutes=nope"])
+def test_telemetry_rejects_invalid_minutes(client, query):
+    assert client.get(f"/api/devices/online/telemetry?{query}").status_code == 422
+
+
+def test_telemetry_unknown_device(client):
+    assert client.get("/api/devices/unknown/telemetry").status_code == 404
+
+
+def test_timeout_constant_controls_api_and_alert(tmp_path, monkeypatch):
+    alert = import_module("07_alert")
+    path = tmp_path / "threshold.db"
+    with closing(store.connect(path)) as conn, TestClient(create_app(path)) as client:
+        now = datetime.now(timezone.utc)
+        store.save(conn, "threshold", 20, ts=(now - timedelta(seconds=10)).isoformat())
+        assert client.get("/api/devices/threshold").json()["status"] == "online"
+        assert alert.check_once(conn, now=now) == []
+        monkeypatch.setattr(store, "OFFLINE_TIMEOUT_SECONDS", 5)
+        assert client.get("/api/devices/threshold").json()["status"] == "offline"
+        assert alert.check_once(conn, now=now) == ["threshold"]

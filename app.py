@@ -4,7 +4,7 @@ import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 
 import store
 
@@ -21,8 +21,7 @@ def create_app(db_path=store.DB_PATH):
 
         now = datetime.now(timezone.utc)
         for device in devices:
-            last_seen = datetime.fromisoformat(device["last_seen"])
-            device["status"] = "offline" if now - last_seen >= timedelta(seconds=180) else "online"
+            device["status"] = "offline" if store.is_offline(device["last_seen"], now) else "online"
         return devices
 
     @app.get("/api/health")
@@ -40,6 +39,25 @@ def create_app(db_path=store.DB_PATH):
         if not items:
             raise HTTPException(404, "设备不存在")
         return items[0]
+
+    @app.get("/api/devices/{device_id}/telemetry")
+    def telemetry(device_id: str, minutes: int = Query(60, ge=1, le=10080), limit: int = Query(500, ge=1)):
+        limit = min(limit, 2000)
+        now = datetime.now(timezone.utc)
+        try:
+            with closing(store.connect_readonly(db_path)) as conn:
+                items = store.telemetry_between(conn, device_id, now - timedelta(minutes=minutes), now, limit + 1)
+        except sqlite3.OperationalError as exc:
+            raise HTTPException(503, "设备数据库暂不可用") from exc
+
+        if items is None:
+            raise HTTPException(404, "设备不存在")
+        return {
+            "device_id": device_id,
+            "minutes": minutes,
+            "items": items[:limit][::-1],
+            "truncated": len(items) > limit,
+        }
 
     return app
 
