@@ -1,0 +1,91 @@
+if (!window.Vue) {
+  document.querySelector('#app > p').textContent = '看板加载失败，请刷新页面重试。';
+} else {
+  Vue.createApp({
+    setup() {
+      const { ref, nextTick, onMounted, onBeforeUnmount } = Vue;
+      const devices = ref([]), loading = ref(true), error = ref(''), refreshedAt = ref('');
+      const selected = ref(''), historyMessage = ref(''), plot = ref(null);
+      let chart, timer, historyRequest;
+
+      async function getJson(url) {
+        const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+        if (!response.ok) throw new Error(response.status);
+        return response.json();
+      }
+
+      async function refresh() {
+        if (loading.value && timer) return;
+        loading.value = true;
+        error.value = '';
+        try {
+          devices.value = (await getJson('/api/devices')).items;
+          refreshedAt.value = new Date().toLocaleTimeString('zh-CN');
+        } catch {
+          error.value = '设备列表加载失败，请点击刷新重试。';
+        } finally {
+          loading.value = false;
+          timer = setTimeout(refresh, 10000);
+        }
+      }
+
+      async function select(id) {
+        selected.value = id;
+        const request = historyRequest = Symbol();
+        historyMessage.value = '正在加载曲线…';
+        try {
+          const { items } = await getJson('/api/devices/' + encodeURIComponent(id) + '/telemetry?minutes=60&limit=2000');
+          if (request !== historyRequest) return;
+          if (!items.length) {
+            historyMessage.value = '最近 60 分钟暂无上报数据。';
+            return;
+          }
+          if (!window.echarts) throw new Error('ECharts unavailable');
+          historyMessage.value = '';
+          await nextTick();
+          if (request !== historyRequest) return;
+          chart ??= echarts.init(plot.value);
+          chart.resize();
+          chart.setOption({
+            tooltip: { trigger: 'axis' },
+            legend: { data: ['温度', '湿度'] },
+            grid: { left: 52, right: 52, bottom: 36, top: 58 },
+            xAxis: { type: 'time' },
+            yAxis: [{ type: 'value', name: '温度 °C', scale: true },
+                    { type: 'value', name: '湿度 %', scale: true }],
+            series: [
+              { name: '温度', type: 'line', symbolSize: 6, data: items.map(row => [Date.parse(row.ts), row.temp]), color: '#00796b' },
+              { name: '湿度', type: 'line', symbolSize: 6, yAxisIndex: 1, data: items.map(row => [Date.parse(row.ts), row.humi]), color: '#315fbd' }
+            ]
+          });
+        } catch {
+          if (request === historyRequest) historyMessage.value = '曲线加载失败，请再次点击设备重试。';
+        }
+      }
+
+      function relative(ts) {
+        const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(ts)) / 1000));
+        if (seconds < 60) return '刚刚';
+        if (seconds < 3600) return Math.floor(seconds / 60) + ' 分钟前';
+        if (seconds < 86400) return Math.floor(seconds / 3600) + ' 小时前';
+        return Math.floor(seconds / 86400) + ' 天前';
+      }
+
+      function resize() { chart?.resize(); }
+      onMounted(() => {
+        refresh();
+        window.addEventListener('resize', resize);
+      });
+      onBeforeUnmount(() => {
+        clearTimeout(timer);
+        window.removeEventListener('resize', resize);
+        chart?.dispose();
+      });
+      return {
+        devices, loading, error, refreshedAt, selected, historyMessage, plot, select, relative,
+        refresh: () => { clearTimeout(timer); refresh(); },
+        reading: (value, unit) => value == null ? '—' : value + ' ' + unit
+      };
+    }
+  }).mount('#app');
+}

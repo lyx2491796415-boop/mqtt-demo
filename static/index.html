@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>物联网设备监控</title>
+  <link rel="stylesheet" href="/static/dashboard.css">
+  <script defer src="/static/vendor/vue.global.prod.js"></script>
+  <script defer src="/static/vendor/echarts.min.js"></script>
+  <script defer src="/static/dashboard.js"></script>
+</head>
+<body>
+  <div id="app">
+    <p v-if="false" role="status">正在加载看板…</p>
+    <main v-cloak>
+      <header>
+        <div>
+          <h1>物联网设备监控</h1>
+          <p class="muted">最后刷新 <time>{{ refreshedAt || '尚未刷新' }}</time></p>
+        </div>
+        <button class="refresh" @click="refresh" :disabled="loading">刷新</button>
+      </header>
+      <section aria-labelledby="devices-heading">
+        <h2 id="devices-heading">设备</h2>
+        <p v-if="loading && !refreshedAt" role="status">正在加载设备…</p>
+        <p v-if="error" role="alert" class="notice">{{ error }}</p>
+        <p v-if="!loading && !error && !devices.length" class="notice">暂无设备。收到设备上报后会显示在这里。</p>
+        <div class="grid">
+          <button v-for="device in devices" :key="device.device_id" class="card"
+                  :aria-pressed="selected === device.device_id" @click="select(device.device_id)">
+            <span class="card-title">
+              <strong>{{ device.device_id }}</strong>
+              <span class="status"><i :class="{ online: device.status === 'online' }"></i>{{ device.status === 'online' ? '在线' : '离线' }}</span>
+            </span>
+            <span class="metrics">
+              <span><small>温度</small>{{ reading(device.last_temp, '°C') }}</span>
+              <span><small>湿度</small>{{ reading(device.last_humi, '%') }}</span>
+            </span>
+            <span class="muted" :title="new Date(device.last_seen).toLocaleString('zh-CN')">最后上报 {{ relative(device.last_seen) }}</span>
+          </button>
+        </div>
+      </section>
+      <section v-if="selected" class="panel" aria-labelledby="chart-heading">
+        <h2 id="chart-heading">{{ selected }} · 最近 60 分钟</h2>
+        <p v-if="historyMessage" role="status" class="muted">{{ historyMessage }}</p>
+        <div v-show="!historyMessage" ref="plot" class="plot" aria-label="温度和湿度历史曲线"></div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

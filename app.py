@@ -3,14 +3,23 @@
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 import store
 
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 def create_app(db_path=store.DB_PATH):
     app = FastAPI()
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def dashboard():
+        return FileResponse(STATIC_DIR / "index.html")
 
     def read_devices(device_id=None):
         try:

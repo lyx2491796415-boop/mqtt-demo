@@ -116,3 +116,17 @@ def test_timeout_constant_controls_api_and_alert(tmp_path, monkeypatch):
         monkeypatch.setattr(store, "OFFLINE_TIMEOUT_SECONDS", 5)
         assert client.get("/api/devices/threshold").json()["status"] == "offline"
         assert alert.check_once(conn, now=now) == ["threshold"]
+
+
+def test_dashboard_and_static_assets():
+    from fastapi.testclient import TestClient
+    from app import app
+
+    with TestClient(app) as client:
+        page = client.get("/")
+        assert page.status_code == 200
+        assert "物联网设备监控" in page.text
+        assert '<div id="app">' in page.text
+        assert client.get("/static/dashboard.js").status_code == 200
+        assert client.get("/static/vendor/vue.global.prod.js").status_code == 200
+        assert client.get("/static/vendor/echarts.min.js").status_code == 200
