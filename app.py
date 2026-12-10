@@ -1,20 +1,94 @@
-"""设备看板的只读 API。"""
+"""设备看板的只读 API。
 
+安全设计：
+- 可选 HTTP Basic 认证：配了 DASHBOARD_USER / DASHBOARD_PASSWORD 才启用，
+  没配就保持开放（方便本地开发），但启动时会打印警告提醒你对外暴露的风险。
+- 简单限流：同一 IP 每分钟最多 RATE_LIMIT 次请求，防止被人刷接口。
+  用内存计数，单进程够用；不引入第三方库。
+"""
+
+import base64
+import binascii
 import sqlite3
+import time
+from collections import defaultdict, deque
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+import config
 import store
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+RATE_LIMIT = 120          # 每个 IP 每分钟允许的请求数
+RATE_WINDOW = 60          # 时间窗口（秒）
+
+
+def _check_credentials(header_value: str, user: str, password: str) -> bool:
+    """校验 Basic 认证头。用 hmac.compare_digest 避免时序攻击。"""
+    import hmac
+
+    if not header_value or not header_value.startswith("Basic "):
+        return False
+    try:
+        decoded = base64.b64decode(header_value[6:]).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError):
+        return False
+    got_user, _, got_password = decoded.partition(":")
+    return hmac.compare_digest(got_user, user) and hmac.compare_digest(got_password, password)
+
 
 def create_app(db_path=store.DB_PATH):
     app = FastAPI()
+
+    user = config.get("DASHBOARD_USER")
+    password = config.get("DASHBOARD_PASSWORD")
+    auth_enabled = bool(user and password)
+    if not auth_enabled:
+        print("[警告] 未配置 DASHBOARD_USER / DASHBOARD_PASSWORD，看板对公网完全开放")
+
+    # 限流状态：IP -> 最近请求时间队列
+    hits: dict[str, deque] = defaultdict(deque)
+    hits_lock = None
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        # 静态资源和首页不限制（否则图片/脚本各占一次额度）
+        path = request.url.path
+        if not path.startswith("/api/"):
+            return await call_next(request)
+
+        ip = request.client.host if request.client else "unknown"
+
+        # 限流（单进程；这里没有并发写队列的复杂场景，不需要锁）
+        now = time.monotonic()
+        queue = hits[ip]
+        while queue and now - queue[0] > RATE_WINDOW:
+            queue.popleft()
+        if len(queue) >= RATE_LIMIT:
+            return JSONResponse(
+                {"detail": "请求过于频繁，请稍后再试"},
+                status_code=429,
+                headers={"Retry-After": str(RATE_WINDOW)},
+            )
+        queue.append(now)
+
+        # 认证
+        if auth_enabled and not _check_credentials(
+            request.headers.get("authorization", ""), user, password
+        ):
+            return JSONResponse(
+                {"detail": "需要登录"},
+                status_code=401,
+                headers={"WWW-Authenticate": 'Basic realm="IoT Dashboard"'},
+            )
+
+        return await call_next(request)
+
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/", include_in_schema=False)

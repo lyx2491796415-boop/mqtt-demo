@@ -9,29 +9,19 @@ r"""notify.py —— 把一句话推送到手机（Telegram）
 """
 
 import json
-import os
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
 
-ENV_PATH = Path(__file__).with_name(".env")
+import config
+
+ENV_PATH = config.ENV_PATH
 API_URL = "https://api.telegram.org/bot{token}/sendMessage"
 
 
 def load_env(path=None) -> dict:
-    """把 .env 读成字典。空行、注释、没有等号的行都跳过。"""
-    cfg = {}
-    p = Path(path) if path else ENV_PATH
-    if not p.exists():
-        return cfg
-    for line in p.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        cfg[key.strip()] = value.strip()
-    return cfg
+    """转调 config.load_env，保留这个名字是为了兼容已有测试。"""
+    return config.load_env(path)
 
 
 def is_configured(cfg=None) -> bool:
