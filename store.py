@@ -11,6 +11,7 @@
 
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 DB_PATH = "telemetry.db"
 
@@ -77,6 +78,30 @@ def save(conn, device_id, temp, humi=None, seq=None, ts=None) -> int:
     )
     conn.commit()
     return cur.lastrowid
+
+
+def connect_readonly(db_path=DB_PATH) -> sqlite3.Connection:
+    """打开已有数据库，禁止创建文件和写入。"""
+    uri = Path(db_path).resolve().as_uri()
+    conn = sqlite3.connect(f"{uri}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def device_summaries(conn, device_id=None) -> list[dict]:
+    """查询设备和最近一条遥测。"""
+    sql = """
+        SELECT d.device_id, d.first_seen, d.last_seen,
+               t.temp AS last_temp, t.humi AS last_humi
+        FROM devices AS d
+        LEFT JOIN telemetry AS t ON t.id = (
+            SELECT id FROM telemetry WHERE device_id = d.device_id
+            ORDER BY ts DESC, id DESC LIMIT 1
+        )
+    """
+    if device_id is not None:
+        return [dict(row) for row in conn.execute(sql + " WHERE d.device_id = ?", (device_id,))]
+    return [dict(row) for row in conn.execute(sql + " ORDER BY d.device_id")]
 
 
 def recent(conn, device_id=None, limit=10) -> list[dict]:
