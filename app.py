@@ -128,22 +128,41 @@ def create_app(db_path=store.DB_PATH):
         return items[0]
 
     @app.get("/api/devices/{device_id}/telemetry")
-    def telemetry(device_id: str, minutes: int = Query(60, ge=1, le=10080), limit: int = Query(500, ge=1)):
+    def telemetry(
+        device_id: str,
+        minutes: int = Query(60, ge=1, le=10080),
+        limit: int = Query(500, ge=1),
+        bucket: int = Query(0, ge=0, le=3600),
+    ):
         limit = min(limit, 2000)
         now = datetime.now(timezone.utc)
+        start = now - timedelta(minutes=minutes)
+
+        # 长区间自动按分钟聚合：6 小时原始数据 10800 点，浏览器画不动，
+        # 聚合成 360 个点后形状不变、传输量小两个数量级。
+        effective_bucket = bucket or (60 if minutes > 60 else 0)
+
         try:
             with closing(store.connect_readonly(db_path)) as conn:
-                items = store.telemetry_between(conn, device_id, now - timedelta(minutes=minutes), now, limit + 1)
+                if effective_bucket:
+                    items = store.telemetry_buckets(
+                        conn, device_id, start, now, effective_bucket, limit + 1
+                    )
+                else:
+                    items = store.telemetry_between(conn, device_id, start, now, limit + 1)
         except sqlite3.OperationalError as exc:
             raise HTTPException(503, "设备数据库暂不可用") from exc
 
         if items is None:
             raise HTTPException(404, "设备不存在")
+
+        truncated = len(items) > limit
         return {
             "device_id": device_id,
             "minutes": minutes,
+            "bucket": effective_bucket,
             "items": items[:limit][::-1],
-            "truncated": len(items) > limit,
+            "truncated": truncated,
         }
 
     return app

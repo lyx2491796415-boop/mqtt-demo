@@ -73,10 +73,37 @@ def test_telemetry_query_and_empty_window(client):
 
 
 def test_telemetry_is_truncated(client):
-    response = client.get("/api/devices/online/telemetry?minutes=10080&limit=1")
+    # 60 分钟以内走原始数据，不带聚合，方便验证截断行为
+    response = client.get("/api/devices/online/telemetry?minutes=60&limit=1")
     assert response.status_code == 200
     assert [item["temp"] for item in response.json()["items"]] == [25]
     assert response.json()["truncated"] is True
+    assert response.json()["bucket"] == 0
+
+
+def test_long_range_is_bucketed_by_minute(tmp_path):
+    """超过 60 分钟自动按分钟聚合：点数是「几分钟」而不是「几条记录」。"""
+    path = tmp_path / "bucket.db"
+    base = datetime.now(timezone.utc).replace(second=0, microsecond=0) - timedelta(minutes=3)
+
+    def iso(minutes=0, seconds=0):
+        return (base + timedelta(minutes=minutes, seconds=seconds)).isoformat(timespec="seconds")
+
+    with closing(store.connect(path)) as conn, conn:
+        store.save(conn, "dev", 20, ts=iso(0, 0))
+        store.save(conn, "dev", 22, ts=iso(0, 30))
+        store.save(conn, "dev", 30, ts=iso(1, 10))
+
+    with TestClient(create_app(path)) as client:
+        response = client.get("/api/devices/dev/telemetry?minutes=360&limit=3000")
+
+    body = response.json()
+    assert body["bucket"] == 60
+    assert len(body["items"]) == 2          # 两个分钟桶
+    assert body["items"][0]["temp"] == 21    # 第一个桶：(20+22)/2
+    assert body["items"][1]["temp"] == 30    # 第二个桶
+    assert body["truncated"] is False
+    assert all("seq" not in item for item in body["items"])   # 聚合后没有单条 seq
 
 
 def test_telemetry_limit_is_capped(tmp_path):

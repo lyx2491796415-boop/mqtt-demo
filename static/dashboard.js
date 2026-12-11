@@ -6,6 +6,13 @@ if (!window.Vue) {
       const { ref, nextTick, onMounted, onBeforeUnmount } = Vue;
       const devices = ref([]), loading = ref(true), error = ref(''), refreshedAt = ref('');
       const selected = ref(''), historyMessage = ref(''), plot = ref(null);
+      const ranges = [
+        { label: '15 分钟', minutes: 15, limit: 500 },
+        { label: '1 小时', minutes: 60, limit: 2000 },
+        { label: '6 小时', minutes: 360, limit: 3000 }
+      ];
+      const activeRange = ref(ranges[0]);
+      const truncated = ref(false);
       let chart, timer, historyRequest;
 
       async function getJson(url) {
@@ -52,13 +59,17 @@ if (!window.Vue) {
 
       async function select(id) {
         selected.value = id;
+        const { label, minutes, limit } = activeRange.value;
         const request = historyRequest = Symbol();
-        historyMessage.value = '正在加载曲线…';
+        chart?.clear();
+        truncated.value = false;
+        historyMessage.value = '正在加载…';
         try {
-          const { items } = await getJson('/api/devices/' + encodeURIComponent(id) + '/telemetry?minutes=60&limit=2000');
+          const result = await getJson('/api/devices/' + encodeURIComponent(id) + `/telemetry?minutes=${minutes}&limit=${limit}`);
           if (request !== historyRequest) return;
+          const { items } = result;
           if (!items.length) {
-            historyMessage.value = '最近 60 分钟暂无上报数据。';
+            historyMessage.value = `最近 ${label}暂无上报数据。`;
             return;
           }
           if (!window.echarts) throw new Error('ECharts unavailable');
@@ -67,6 +78,7 @@ if (!window.Vue) {
           if (request !== historyRequest) return;
           chart ??= echarts.init(plot.value);
           chart.resize();
+          const sampling = minutes === 360 ? { sampling: 'lttb' } : {};
           chart.setOption({
             tooltip: { trigger: 'axis' },
             legend: { data: ['温度', '湿度'] },
@@ -75,15 +87,21 @@ if (!window.Vue) {
             yAxis: [{ type: 'value', name: '温度 °C', scale: true },
                     { type: 'value', name: '湿度 %', scale: true }],
             series: [
-              { name: '温度', type: 'line', showSymbol: false, connectNulls: false,
+              { name: '温度', type: 'line', showSymbol: false, connectNulls: false, ...sampling,
                 data: buildSeries(items, row => row.temp), color: '#00796b' },
-              { name: '湿度', type: 'line', showSymbol: false, connectNulls: false, yAxisIndex: 1,
+              { name: '湿度', type: 'line', showSymbol: false, connectNulls: false, yAxisIndex: 1, ...sampling,
                 data: buildSeries(items, row => row.humi), color: '#315fbd' }
             ]
           });
+          truncated.value = result.truncated;
         } catch {
           if (request === historyRequest) historyMessage.value = '曲线加载失败，请再次点击设备重试。';
         }
+      }
+
+      function changeRange(range) {
+        activeRange.value = range;
+        select(selected.value);
       }
 
       function relative(ts) {
@@ -106,6 +124,7 @@ if (!window.Vue) {
       });
       return {
         devices, loading, error, refreshedAt, selected, historyMessage, plot, select, relative,
+        ranges, activeRange, changeRange, truncated,
         refresh: () => { clearTimeout(timer); refresh(); },
         reading: (value) => value == null ? '—' : value
       };

@@ -135,6 +135,52 @@ def telemetry_between(conn, device_id, start, end, limit) -> list[dict] | None:
     return [dict(row) for row in rows]
 
 
+def telemetry_buckets(conn, device_id, start, end, bucket_seconds, limit) -> list[dict] | None:
+    """按时间桶聚合（求平均），用于长时间范围的曲线。
+
+    为什么需要：6 小时按 2 秒一条是 10800 个点，浏览器画不动，传输也浪费。
+    按 60 秒一桶后只有 360 个点，形状不变、体积小 30 倍。
+
+    用 SQLite 的 strftime('%s', ts) 把 ISO8601 文本转成秒数再整除分组；
+    返回的 ts 是桶的起始时间（ISO8601 UTC）。
+    """
+    if conn.execute("SELECT 1 FROM devices WHERE device_id = ?", (device_id,)).fetchone() is None:
+        return None
+
+    rows = conn.execute(
+        """
+        SELECT CAST(strftime('%s', ts) AS INTEGER) / ? * ? AS bucket_ts,
+               AVG(temp) AS temp,
+               AVG(humi) AS humi,
+               COUNT(*)  AS samples
+        FROM telemetry
+        WHERE device_id = ? AND ts >= ? AND ts <= ?
+        GROUP BY bucket_ts
+        ORDER BY bucket_ts DESC
+        LIMIT ?
+        """,
+        (
+            bucket_seconds,
+            bucket_seconds,
+            device_id,
+            start.isoformat(),
+            end.isoformat(),
+            limit,
+        ),
+    ).fetchall()
+
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["ts"] = datetime.fromtimestamp(item["bucket_ts"], tz=timezone.utc).isoformat(
+            timespec="seconds"
+        )
+        item["temp"] = round(item["temp"], 2) if item["temp"] is not None else None
+        item["humi"] = round(item["humi"], 2) if item["humi"] is not None else None
+        result.append(item)
+    return result
+
+
 def is_offline(last_seen, now, timeout_seconds=None) -> bool:
     if timeout_seconds is None:
         timeout_seconds = OFFLINE_TIMEOUT_SECONDS

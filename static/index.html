@@ -42,8 +42,14 @@
         </div>
       </section>
       <section v-if="selected" class="panel" aria-labelledby="chart-heading">
-        <h2 id="chart-heading">{{ selected }} · 最近 60 分钟</h2>
+        <h2 id="chart-heading">{{ selected }} · 最近 {{ activeRange.label }}</h2>
+        <div class="chart-ranges" role="group" aria-label="曲线时间范围">
+          <button v-for="range in ranges" :key="range.minutes" type="button"
+                  :aria-pressed="activeRange.minutes === range.minutes"
+                  @click="changeRange(range)">{{ range.label }}</button>
+        </div>
         <p v-if="historyMessage" role="status" class="muted">{{ historyMessage }}</p>
+        <p v-if="truncated" class="muted">数据较多，曲线仅显示此时间范围内最新的记录。</p>
         <div v-show="!historyMessage" ref="plot" class="plot" aria-label="温度和湿度历史曲线"></div>
       </section>
     </main>
