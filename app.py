@@ -57,25 +57,29 @@ def create_app(db_path=store.DB_PATH):
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        # 静态资源和首页不限制（否则图片/脚本各占一次额度）
+        # 只有静态资源豁免：它们必须能加载，否则连登录框都出不来。
+        # 首页同样要求认证 —— 这样浏览器在“打开网站”时就弹一次登录框，
+        # 认证信息会被缓存并自动带到后续的 fetch 请求，
+        # 不会出现“页面先加载、JS 调接口时才弹框、框又被取消”的闪烁问题。
         path = request.url.path
-        if not path.startswith("/api/"):
+        if path.startswith("/static/"):
             return await call_next(request)
 
         ip = request.client.host if request.client else "unknown"
 
-        # 限流（单进程；这里没有并发写队列的复杂场景，不需要锁）
-        now = time.monotonic()
-        queue = hits[ip]
-        while queue and now - queue[0] > RATE_WINDOW:
-            queue.popleft()
-        if len(queue) >= RATE_LIMIT:
-            return JSONResponse(
-                {"detail": "请求过于频繁，请稍后再试"},
-                status_code=429,
-                headers={"Retry-After": str(RATE_WINDOW)},
-            )
-        queue.append(now)
+        # 限流只对接口生效（静态文件走浏览器缓存，不该占额度）
+        if path.startswith("/api/"):
+            now = time.monotonic()
+            queue = hits[ip]
+            while queue and now - queue[0] > RATE_WINDOW:
+                queue.popleft()
+            if len(queue) >= RATE_LIMIT:
+                return JSONResponse(
+                    {"detail": "请求过于频繁，请稍后再试"},
+                    status_code=429,
+                    headers={"Retry-After": str(RATE_WINDOW)},
+                )
+            queue.append(now)
 
         # 认证
         if auth_enabled and not _check_credentials(

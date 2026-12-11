@@ -63,14 +63,16 @@ def test_correct_credentials_pass(db, monkeypatch):
         assert response.json()["total"] == 1
 
 
-def test_static_and_index_are_not_behind_auth(db, monkeypatch):
-    """首页和静态资源必须能直接加载，否则浏览器连登录框都弹不出来。"""
+def test_index_requires_auth_but_static_does_not(db, monkeypatch):
+    """首页要认证（否则浏览器会先加载页面、JS 调接口时才弹框，框会被取消）；
+    静态资源豁免（否则登录框都出不来）。"""
     monkeypatch.setenv("DASHBOARD_USER", "admin")
     monkeypatch.setenv("DASHBOARD_PASSWORD", "secret")
 
     with TestClient(create_app(db)) as client:
-        assert client.get("/").status_code == 200
+        assert client.get("/").status_code == 401
         assert client.get("/static/dashboard.js").status_code == 200
+        assert client.get("/", headers=basic("admin", "secret")).status_code == 200
 
 
 def test_rate_limit_returns_429(db, monkeypatch):
