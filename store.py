@@ -243,7 +243,11 @@ def save_command(conn, cmd: dict) -> str:
 
 
 def record_ack(conn, ack: dict) -> bool:
-    """设备回执到达时更新状态。命令不存在（例如重启后丢了记录）就忽略。"""
+    """设备回执到达时更新状态。
+
+    如果命令记录还不存在（例如回执比接口落库还快），直接插入一条，
+    避免回执被丢掉、状态永远停在 sent。
+    """
     cur = conn.execute(
         """
         UPDATE commands
@@ -252,8 +256,27 @@ def record_ack(conn, ack: dict) -> bool:
         """,
         (ack["status"], ack["detail"], ack["ts"], ack["cmd_id"]),
     )
+    if cur.rowcount == 0:
+        conn.execute(
+            """
+            INSERT INTO commands (cmd_id, device_id, command, status, detail, issued_at, acked_at)
+            VALUES (?, ?, 'unknown', ?, ?, ?, ?)
+            ON CONFLICT(cmd_id) DO NOTHING
+            """,
+            (ack["cmd_id"], ack.get("device_id", ""), ack["status"],
+             ack["detail"], ack["ts"], ack["ts"]),
+        )
     conn.commit()
-    return cur.rowcount > 0
+    return True
+
+
+def mark_command_failed(conn, cmd_id: str, reason: str):
+    """发送失败时标记，页面就不用傻等回执了。"""
+    conn.execute(
+        "UPDATE commands SET status = 'failed', detail = ? WHERE cmd_id = ?",
+        (reason[:200], cmd_id),
+    )
+    conn.commit()
 
 
 def get_command(conn, cmd_id: str) -> dict | None:

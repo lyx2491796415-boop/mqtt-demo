@@ -141,8 +141,8 @@ if (!window.Vue) {
               commandStatus.value = `✅ 设备已确认：${state.detail || '执行完成'}`;
               return;
             }
-            if (state.status === 'error') {
-              commandStatus.value = `⚠️ 设备报错：${state.detail || '未知原因'}`;
+            if (state.status === 'error' || state.status === 'failed') {
+              commandStatus.value = `⚠️ 执行失败：${state.detail || '未知原因'}`;
               return;
             }
           }

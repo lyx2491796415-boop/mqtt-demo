@@ -51,6 +51,15 @@ def publish_command(cmd: dict) -> bool:
         client.disconnect()
 
 
+def _mark_failed(db_path, cmd_id: str, reason: str):
+    """发送失败时把记录标成 failed，避免页面一直等一个永远不会来的回执。"""
+    try:
+        with closing(store.connect(db_path)) as conn:
+            store.mark_command_failed(conn, cmd_id, reason)
+    except sqlite3.Error:
+        pass
+
+
 def _check_credentials(header_value: str, user: str, password: str) -> bool:
     """校验 Basic 认证头。用 hmac.compare_digest 避免时序攻击。"""
     import hmac
@@ -204,19 +213,23 @@ def create_app(db_path=store.DB_PATH, publisher=None):
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
-        try:
-            sent = publish(cmd)
-        except Exception as exc:                      # 网络/认证失败都不能 500 崩掉
-            raise HTTPException(503, f"命令发送失败：{exc}") from exc
-
-        if not sent:
-            raise HTTPException(503, "命令发送失败：MQTT 未确认")
-
+        # 必须先落库再发出去：设备可能在毫秒内就回执，
+        # 如果先发后存，回执会「找不到对应命令」而被丢掉，状态永远停在 sent。
         try:
             with closing(store.connect(db_path)) as conn:
                 store.save_command(conn, cmd)
         except sqlite3.Error as exc:
-            raise HTTPException(503, "命令已发出，但记录失败") from exc
+            raise HTTPException(503, "命令记录失败，未发送") from exc
+
+        try:
+            sent = publish(cmd)
+        except Exception as exc:                      # 网络/认证失败都不能 500 崩掉
+            _mark_failed(db_path, cmd["cmd_id"], str(exc))
+            raise HTTPException(503, f"命令发送失败：{exc}") from exc
+
+        if not sent:
+            _mark_failed(db_path, cmd["cmd_id"], "MQTT 未确认")
+            raise HTTPException(503, "命令发送失败：MQTT 未确认")
 
         return {"cmd_id": cmd["cmd_id"], "device_id": device_id,
                 "command": cmd["command"], "status": "sent"}

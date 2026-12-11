@@ -112,7 +112,31 @@ def test_send_command_reports_publish_failure(db):
 
     assert response.status_code == 503
     with closing(store.connect_readonly(db)) as conn:
-        assert store.recent_commands(conn) == []      # 没发出去就不该留记录
+        rows = store.recent_commands(conn)
+    # 先落库再发（防止回执被丢），发送失败要标 failed，不能一直停在 sent
+    assert len(rows) == 1
+    assert rows[0]["status"] == "failed"
+
+
+def test_ack_arriving_before_record_is_not_lost(tmp_path):
+    """回归测试：设备在毫秒内回执时，回执不能被丢掉。
+
+    场景：先收到 ack，接口才把命令写进库。
+    修法之前：save_command 会插入 status=sent，把 ok 覆盖掉。
+    """
+    path = tmp_path / "race.db"
+    with closing(store.connect(path)) as conn:
+        cmd = command.build_command("dev-1", "blink")
+        # 模拟：回执先到
+        store.record_ack(conn, {
+            "cmd_id": cmd["cmd_id"], "device_id": "dev-1",
+            "status": "ok", "detail": "已闪灯", "ts": cmd["ts"],
+        })
+        # 接口随后才落库
+        store.save_command(conn, cmd)
+
+        row = store.get_command(conn, cmd["cmd_id"])
+    assert row["status"] == "ok", "回执不能被后来的 save_command 覆盖"
 
 
 def test_command_status_reflects_ack(db):
