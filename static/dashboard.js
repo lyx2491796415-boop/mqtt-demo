@@ -61,7 +61,6 @@ if (!window.Vue) {
         selected.value = id;
         const { label, minutes, limit } = activeRange.value;
         const request = historyRequest = Symbol();
-        chart?.clear();
         truncated.value = false;
         historyMessage.value = '正在加载…';
         try {
@@ -79,6 +78,8 @@ if (!window.Vue) {
           chart ??= echarts.init(plot.value);
           chart.resize();
           const sampling = minutes === 360 ? { sampling: 'lttb' } : {};
+          // 第二个参数 true = notMerge：整份配置重建，旧坐标轴和旧 sampling 不会残留。
+          // 比先 clear() 再 setOption 少一次空白闪烁。
           chart.setOption({
             tooltip: { trigger: 'axis' },
             legend: { data: ['温度', '湿度'] },
@@ -92,7 +93,7 @@ if (!window.Vue) {
               { name: '湿度', type: 'line', showSymbol: false, connectNulls: false, yAxisIndex: 1, ...sampling,
                 data: buildSeries(items, row => row.humi), color: '#315fbd' }
             ]
-          });
+          }, true);
           truncated.value = result.truncated;
         } catch {
           if (request === historyRequest) historyMessage.value = '曲线加载失败，请再次点击设备重试。';
