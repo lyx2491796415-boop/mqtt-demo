@@ -77,7 +77,11 @@ if (!window.Vue) {
           if (request !== historyRequest) return;
           chart ??= echarts.init(plot.value);
           chart.resize();
-          const sampling = minutes === 360 ? { sampling: 'lttb' } : {};
+          // 抽样只在点数确实很多时才开。
+          // 注意：lttb 遇到我们为断线插入的 null 点可能画不出线，
+          // 而后端已把长区间聚合成 ~360 点，所以这里按「实际点数」判断，
+          // 不按时间档判断。
+          const sampling = items.length > 1500 ? { sampling: 'lttb' } : {};
           // 第二个参数 true = notMerge：整份配置重建，旧坐标轴和旧 sampling 不会残留。
           // 比先 clear() 再 setOption 少一次空白闪烁。
           chart.setOption({
