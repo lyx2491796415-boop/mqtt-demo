@@ -9,6 +9,7 @@
 
 import base64
 import binascii
+import json
 import sqlite3
 import time
 from collections import defaultdict, deque
@@ -19,13 +20,35 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
+import command
 import config
+import mqtt_client
 import store
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 RATE_LIMIT = 120          # 每个 IP 每分钟允许的请求数
 RATE_WINDOW = 60          # 时间窗口（秒）
+
+
+class CommandRequest(BaseModel):
+    command: str
+    params: dict | None = None
+
+
+def publish_command(cmd: dict) -> bool:
+    """把命令发到 MQTT。短连接：连上、发、断开，不长期占用连接。"""
+    client, settings = mqtt_client.build_client("platform")
+    client.connect(settings["host"], settings["port"], keepalive=30)
+    client.loop_start()
+    try:
+        info = client.publish(command.cmd_topic(cmd["device_id"]), json.dumps(cmd), qos=1)
+        info.wait_for_publish(timeout=5)
+        return bool(info.is_published())
+    finally:
+        client.loop_stop()
+        client.disconnect()
 
 
 def _check_credentials(header_value: str, user: str, password: str) -> bool:
@@ -42,8 +65,9 @@ def _check_credentials(header_value: str, user: str, password: str) -> bool:
     return hmac.compare_digest(got_user, user) and hmac.compare_digest(got_password, password)
 
 
-def create_app(db_path=store.DB_PATH):
+def create_app(db_path=store.DB_PATH, publisher=None):
     app = FastAPI()
+    publish = publisher or publish_command
 
     user = config.get("DASHBOARD_USER")
     password = config.get("DASHBOARD_PASSWORD")
@@ -164,6 +188,51 @@ def create_app(db_path=store.DB_PATH):
             "items": items[:limit][::-1],
             "truncated": truncated,
         }
+
+    @app.post("/api/devices/{device_id}/command")
+    def send_command(device_id: str, body: CommandRequest):
+        """下发一条命令。只允许白名单里的命令，发出去先记一笔 sent。"""
+        try:
+            with closing(store.connect_readonly(db_path)) as conn:
+                if not store.device_summaries(conn, device_id):
+                    raise HTTPException(404, "设备不存在")
+        except sqlite3.OperationalError as exc:
+            raise HTTPException(503, "设备数据库暂不可用") from exc
+
+        try:
+            cmd = command.build_command(device_id, body.command, body.params)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+        try:
+            sent = publish(cmd)
+        except Exception as exc:                      # 网络/认证失败都不能 500 崩掉
+            raise HTTPException(503, f"命令发送失败：{exc}") from exc
+
+        if not sent:
+            raise HTTPException(503, "命令发送失败：MQTT 未确认")
+
+        try:
+            with closing(store.connect(db_path)) as conn:
+                store.save_command(conn, cmd)
+        except sqlite3.Error as exc:
+            raise HTTPException(503, "命令已发出，但记录失败") from exc
+
+        return {"cmd_id": cmd["cmd_id"], "device_id": device_id,
+                "command": cmd["command"], "status": "sent"}
+
+    @app.get("/api/commands/{cmd_id}")
+    def command_status(cmd_id: str):
+        """查一条命令的状态：sent（已发出）/ ok（设备确认）/ error（设备报错）。"""
+        try:
+            with closing(store.connect_readonly(db_path)) as conn:
+                row = store.get_command(conn, cmd_id)
+        except sqlite3.OperationalError as exc:
+            raise HTTPException(503, "设备数据库暂不可用") from exc
+
+        if row is None:
+            raise HTTPException(404, "命令不存在")
+        return row
 
     return app
 

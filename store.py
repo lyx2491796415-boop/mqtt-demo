@@ -43,6 +43,19 @@ CREATE TABLE IF NOT EXISTS devices (
 )
 """
 
+# 命令记录：平台发出时写入 sent，设备回执后更新为 ok / error
+CREATE_COMMANDS_SQL = """
+CREATE TABLE IF NOT EXISTS commands (
+    cmd_id    TEXT PRIMARY KEY,
+    device_id TEXT NOT NULL,
+    command   TEXT NOT NULL,
+    status    TEXT NOT NULL,
+    detail    TEXT,
+    issued_at TEXT NOT NULL,
+    acked_at  TEXT
+)
+"""
+
 
 def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
     """打开数据库；如果 telemetry 表不存在就建出来。"""
@@ -51,6 +64,7 @@ def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
     conn.execute(CREATE_SQL)
     conn.execute(INDEX_SQL)
     conn.execute(CREATE_DEVICES_SQL)
+    conn.execute(CREATE_COMMANDS_SQL)
     columns = {row[1] for row in conn.execute("PRAGMA table_info(devices)")}
     if "alerted_at" not in columns:
         conn.execute("ALTER TABLE devices ADD COLUMN alerted_at TEXT DEFAULT NULL")
@@ -210,3 +224,51 @@ def mark_alerted(conn, device_id, alerted_at=None):
         (alerted_at, device_id),
     )
     conn.commit()
+
+
+# ---------------- 命令记录 ----------------
+
+def save_command(conn, cmd: dict) -> str:
+    """平台发出命令时记一笔，状态先写 sent。"""
+    conn.execute(
+        """
+        INSERT INTO commands (cmd_id, device_id, command, status, issued_at)
+        VALUES (?, ?, ?, 'sent', ?)
+        ON CONFLICT(cmd_id) DO NOTHING
+        """,
+        (cmd["cmd_id"], cmd["device_id"], cmd["command"], cmd["ts"]),
+    )
+    conn.commit()
+    return cmd["cmd_id"]
+
+
+def record_ack(conn, ack: dict) -> bool:
+    """设备回执到达时更新状态。命令不存在（例如重启后丢了记录）就忽略。"""
+    cur = conn.execute(
+        """
+        UPDATE commands
+        SET status = ?, detail = ?, acked_at = ?
+        WHERE cmd_id = ?
+        """,
+        (ack["status"], ack["detail"], ack["ts"], ack["cmd_id"]),
+    )
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def get_command(conn, cmd_id: str) -> dict | None:
+    row = conn.execute("SELECT * FROM commands WHERE cmd_id = ?", (cmd_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def recent_commands(conn, device_id=None, limit=20) -> list[dict]:
+    if device_id:
+        rows = conn.execute(
+            "SELECT * FROM commands WHERE device_id = ? ORDER BY issued_at DESC LIMIT ?",
+            (device_id, limit),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM commands ORDER BY issued_at DESC LIMIT ?", (limit,)
+        ).fetchall()
+    return [dict(row) for row in rows]

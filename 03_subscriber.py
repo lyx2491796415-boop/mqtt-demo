@@ -16,11 +16,13 @@ import json
 import sqlite3
 import time
 
+import command
 import mqtt_client
 import store
 import topic
 
 TOPIC = "iotclass/byf/+/telemetry"     # 加号是通配符：订阅所有设备的遥测
+TOPIC_ACK = "iotclass/byf/+/ack"       # 设备对下行命令的回执
 CLIENT_ID = "platform-sub"
 
 _connected_desc = ""      # 连接成功后打印用，不含密码
@@ -76,11 +78,27 @@ def handle_message(conn, topic_str: str, payload: bytes):
     return row_id
 
 
+def handle_ack(conn, payload: bytes):
+    """处理设备回执：找到对应命令并更新状态。"""
+    ack = command.parse_ack(payload)
+    if ack is None:
+        print(f"[跳过] 回执格式不对: {payload[:60]!r}")
+        return None
+    ok = store.record_ack(conn, ack)
+    if ok:
+        print(f"[回执] {ack['cmd_id']}  {ack['status']}  {ack['detail']}")
+    else:
+        print(f"[跳过] 未知命令的回执: {ack['cmd_id']}")
+    return ack
+
+
 def on_connect(client, userdata, flags, reason_code, properties):
     if reason_code == 0:
         print(f"[平台] 已连接 {_connected_desc}")
         client.subscribe(TOPIC, qos=1)
+        client.subscribe(TOPIC_ACK, qos=1)
         print(f"[订阅] {TOPIC}")
+        print(f"[订阅] {TOPIC_ACK}")
         print("等待设备上报... (Ctrl+C 停止)\n")
     else:
         print(f"[失败] 连接被拒，reason_code={reason_code}")
@@ -88,6 +106,10 @@ def on_connect(client, userdata, flags, reason_code, properties):
 
 def on_message(client, userdata, msg):
     global received_count, saved_count, skipped_count
+    if msg.topic.endswith("/ack"):
+        handle_ack(conn, msg.payload)
+        return
+
     received_count += 1
     if handle_message(conn, msg.topic, msg.payload) is None:
         skipped_count += 1

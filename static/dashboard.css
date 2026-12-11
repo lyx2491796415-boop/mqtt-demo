@@ -66,6 +66,20 @@ button:focus-visible { outline: 3px solid #00796b; outline-offset: 3px; }
   border-color: #006659;
   color: white;
 }
+/* 远程控制按钮：红棕色调，和曲线切换区分开，提示「会真的动设备」 */
+.commands { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+.commands button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid #c98b85;
+  border-radius: 8px;
+  background: #fff8f7;
+  color: #8f2f26;
+  font-size: 14px;
+}
+.commands button:hover { background: #ffefec; }
+.commands button:disabled { opacity: .5; }
+.command-status { margin-bottom: 10px; }
 .plot { height: 340px; width: 100%; }
 @media (max-width: 540px) {
   body { padding: 16px 12px; }

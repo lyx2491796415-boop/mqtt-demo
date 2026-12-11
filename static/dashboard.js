@@ -14,6 +14,13 @@ if (!window.Vue) {
       const activeRange = ref(ranges[0]);
       const truncated = ref(false);
       const pointCount = ref(0);
+      const sending = ref(false);
+      const commandStatus = ref('');
+      const commands = [
+        { name: 'reboot', label: '重启设备' },
+        { name: 'blink', label: '闪一下灯' },
+        { name: 'report_now', label: '立即上报' }
+      ];
       let chart, timer, historyRequest;
 
       async function getJson(url) {
@@ -108,6 +115,45 @@ if (!window.Vue) {
         }
       }
 
+      // 下发命令：POST 之后轮询状态，最多等 5 秒看设备有没有回执。
+      async function send(name) {
+        if (!selected.value || sending.value) return;
+        const label = (commands.find(c => c.name === name) || {}).label || name;
+        sending.value = true;
+        commandStatus.value = `正在发送「${label}」…`;
+        try {
+          const res = await fetch(
+            '/api/devices/' + encodeURIComponent(selected.value) + '/command',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ command: name })
+            }
+          );
+          if (!res.ok) throw new Error(res.status);
+          const { cmd_id } = await res.json();
+          commandStatus.value = '已发出，等待设备确认…';
+
+          for (let i = 0; i < 10; i += 1) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+            const state = await getJson('/api/commands/' + cmd_id);
+            if (state.status === 'ok') {
+              commandStatus.value = `✅ 设备已确认：${state.detail || '执行完成'}`;
+              return;
+            }
+            if (state.status === 'error') {
+              commandStatus.value = `⚠️ 设备报错：${state.detail || '未知原因'}`;
+              return;
+            }
+          }
+          commandStatus.value = '命令已发出，但设备 5 秒内没有回执（可能离线）';
+        } catch {
+          commandStatus.value = '发送失败，请重试';
+        } finally {
+          sending.value = false;
+        }
+      }
+
       function changeRange(range) {
         activeRange.value = range;
         select(selected.value);
@@ -134,6 +180,7 @@ if (!window.Vue) {
       return {
         devices, loading, error, refreshedAt, selected, historyMessage, plot, select, relative,
         ranges, activeRange, changeRange, truncated, pointCount,
+        commands, send, sending, commandStatus,
         refresh: () => { clearTimeout(timer); refresh(); },
         reading: (value) => value == null ? '—' : value
       };

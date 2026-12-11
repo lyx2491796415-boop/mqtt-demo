@@ -51,6 +51,11 @@
                   :aria-pressed="activeRange.minutes === range.minutes"
                   @click="changeRange(range)">{{ range.label }}</button>
         </div>
+        <div class="commands" role="group" aria-label="远程控制">
+          <button v-for="c in commands" :key="c.name" type="button"
+                  :disabled="sending" @click="send(c.name)">{{ c.label }}</button>
+        </div>
+        <p v-if="commandStatus" role="status" class="muted command-status">{{ commandStatus }}</p>
         <p v-if="historyMessage" role="status" class="muted">{{ historyMessage }}</p>
         <p v-if="truncated" class="muted">数据较多，曲线仅显示此时间范围内最新的记录。</p>
         <div v-show="!historyMessage" ref="plot" class="plot" aria-label="温度和湿度历史曲线"></div>
