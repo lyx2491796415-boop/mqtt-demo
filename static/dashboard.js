@@ -13,6 +13,7 @@ if (!window.Vue) {
       ];
       const activeRange = ref(ranges[0]);
       const truncated = ref(false);
+      const pointCount = ref(0);
       let chart, timer, historyRequest;
 
       async function getJson(url) {
@@ -84,6 +85,9 @@ if (!window.Vue) {
           const sampling = items.length > 1500 ? { sampling: 'lttb' } : {};
           // 第二个参数 true = notMerge：整份配置重建，旧坐标轴和旧 sampling 不会残留。
           // 比先 clear() 再 setOption 少一次空白闪烁。
+          const tempData = buildSeries(items, row => row.temp);
+          const humiData = buildSeries(items, row => row.humi);
+          pointCount.value = items.length;
           chart.setOption({
             tooltip: { trigger: 'axis' },
             legend: { data: ['温度', '湿度'] },
@@ -93,9 +97,9 @@ if (!window.Vue) {
                     { type: 'value', name: '湿度 %', scale: true }],
             series: [
               { name: '温度', type: 'line', showSymbol: false, connectNulls: false, ...sampling,
-                data: buildSeries(items, row => row.temp), color: '#00796b' },
+                data: tempData, color: '#00796b' },
               { name: '湿度', type: 'line', showSymbol: false, connectNulls: false, yAxisIndex: 1, ...sampling,
-                data: buildSeries(items, row => row.humi), color: '#315fbd' }
+                data: humiData, color: '#315fbd' }
             ]
           }, true);
           truncated.value = result.truncated;
@@ -129,7 +133,7 @@ if (!window.Vue) {
       });
       return {
         devices, loading, error, refreshedAt, selected, historyMessage, plot, select, relative,
-        ranges, activeRange, changeRange, truncated,
+        ranges, activeRange, changeRange, truncated, pointCount,
         refresh: () => { clearTimeout(timer); refresh(); },
         reading: (value) => value == null ? '—' : value
       };
