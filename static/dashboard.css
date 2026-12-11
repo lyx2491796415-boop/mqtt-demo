@@ -25,6 +25,9 @@ button:focus-visible { outline: 3px solid #00796b; outline-offset: 3px; }
    避免「绿色边框」被误读成「设备正常」。 */
 .card:hover { border-color: #7fb3ac; }
 .card[aria-pressed="true"] { border-color: #0b3d63; box-shadow: 0 0 0 2px #0b3d63; }
+/* 离线：左侧一条红竖条，扫一眼就能看出哪台不对。
+   放在 [aria-pressed] 之后，保证选中时左侧依然是红的。 */
+.card.is-offline { border-left: 4px solid #d1242f; padding-left: 15px; }
 .card-title { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
 .card-title strong { overflow-wrap: anywhere; }
 /* 状态做成高对比胶囊徽章，不靠一个小圆点 */

@@ -27,6 +27,7 @@
         <p v-if="!loading && !error && !devices.length" class="notice">暂无设备。收到设备上报后会显示在这里。</p>
         <div class="grid">
           <button v-for="device in devices" :key="device.device_id" class="card"
+                  :class="{ 'is-offline': device.status !== 'online' }"
                   :aria-pressed="selected === device.device_id" @click="select(device.device_id)">
             <span class="card-title">
               <strong>{{ device.device_id }}</strong>
