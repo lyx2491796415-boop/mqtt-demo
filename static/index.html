@@ -30,11 +30,11 @@
                   :aria-pressed="selected === device.device_id" @click="select(device.device_id)">
             <span class="card-title">
               <strong>{{ device.device_id }}</strong>
-              <span class="status"><i :class="{ online: device.status === 'online' }"></i>{{ device.status === 'online' ? '在线' : '离线' }}</span>
+              <span class="status" :class="{ online: device.status === 'online' }"><i></i>{{ device.status === 'online' ? '在线' : '离线' }}</span>
             </span>
             <span class="metrics">
-              <span><small>温度</small>{{ reading(device.last_temp, '°C') }}</span>
-              <span><small>湿度</small>{{ reading(device.last_humi, '%') }}</span>
+              <span><small>温度</small>{{ reading(device.last_temp) }}<span class="unit">°C</span></span>
+              <span><small>湿度</small>{{ reading(device.last_humi) }}<span class="unit">%</span></span>
             </span>
             <span class="muted" :title="new Date(device.last_seen).toLocaleString('zh-CN')">最后上报 {{ relative(device.last_seen) }}</span>
           </button>

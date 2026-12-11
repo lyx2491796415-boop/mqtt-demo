@@ -29,6 +29,27 @@ if (!window.Vue) {
         }
       }
 
+      // 断线空白填充：相邻两点相隔超过这个秒数，就认为中间「没有数据」，
+      // 插入一个 null 点。ECharts 折线默认 connectNulls:false，线会在那里断开，
+      // 而不是拉一条斜直线假装数据是连续的。
+      const GAP_SECONDS = 30;
+
+      function buildSeries(items, pick) {
+        const points = [];
+        let prev = null;
+        for (const row of items) {
+          const t = Date.parse(row.ts);
+          if (prev !== null && (t - prev) / 1000 > GAP_SECONDS) {
+            // 断点：在缺口两侧各放一个 null，让线真正断开
+            points.push([prev, null]);
+            points.push([t, null]);
+          }
+          points.push([t, pick(row)]);
+          prev = t;
+        }
+        return points;
+      }
+
       async function select(id) {
         selected.value = id;
         const request = historyRequest = Symbol();
@@ -54,8 +75,10 @@ if (!window.Vue) {
             yAxis: [{ type: 'value', name: '温度 °C', scale: true },
                     { type: 'value', name: '湿度 %', scale: true }],
             series: [
-              { name: '温度', type: 'line', symbolSize: 6, data: items.map(row => [Date.parse(row.ts), row.temp]), color: '#00796b' },
-              { name: '湿度', type: 'line', symbolSize: 6, yAxisIndex: 1, data: items.map(row => [Date.parse(row.ts), row.humi]), color: '#315fbd' }
+              { name: '温度', type: 'line', showSymbol: false, connectNulls: false,
+                data: buildSeries(items, row => row.temp), color: '#00796b' },
+              { name: '湿度', type: 'line', showSymbol: false, connectNulls: false, yAxisIndex: 1,
+                data: buildSeries(items, row => row.humi), color: '#315fbd' }
             ]
           });
         } catch {
@@ -84,7 +107,7 @@ if (!window.Vue) {
       return {
         devices, loading, error, refreshedAt, selected, historyMessage, plot, select, relative,
         refresh: () => { clearTimeout(timer); refresh(); },
-        reading: (value, unit) => value == null ? '—' : value + ' ' + unit
+        reading: (value) => value == null ? '—' : value
       };
     }
   }).mount('#app');

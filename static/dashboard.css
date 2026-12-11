@@ -21,19 +21,29 @@ button:focus-visible { outline: 3px solid #00796b; outline-offset: 3px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 14px; }
 .card, .panel, .notice { background: white; border: 1px solid #d5e3e5; border-radius: 12px; padding: 18px; }
 .card { text-align: left; color: inherit; }
-.card:hover, .card[aria-pressed="true"] { border-color: #00796b; }
-.card[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #00796b; }
+/* 选中态用「外圈阴影」表示，和状态颜色（绿=在线/红=离线）完全分开，
+   避免「绿色边框」被误读成「设备正常」。 */
+.card:hover { border-color: #7fb3ac; }
+.card[aria-pressed="true"] { border-color: #0b3d63; box-shadow: 0 0 0 2px #0b3d63; }
 .card-title { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
 .card-title strong { overflow-wrap: anywhere; }
-.status { color: #456168; font-size: 14px; white-space: nowrap; }
-.status i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; background: #879398; }
-.status i.online { background: #008665; }
-.metrics { display: flex; gap: 28px; margin: 16px 0; font-size: 23px; font-weight: 650; }
+/* 状态做成高对比胶囊徽章，不靠一个小圆点 */
+.status {
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+  background: #fdeceb; color: #a3342b;
+}
+.status.online { background: #e4f5ee; color: #0a6b4f; }
+.status i { width: 7px; height: 7px; border-radius: 50%; background: #c0392b; }
+.status.online i { background: #0a8a63; }
+.metrics { display: flex; gap: 40px; margin: 16px 0; font-size: 23px; font-weight: 650; }
 .metrics small { display: block; color: #526970; font-size: 13px; font-weight: 400; }
+.metrics .unit { font-size: 14px; font-weight: 400; color: #526970; margin-left: 2px; }
 .notice { margin-bottom: 12px; }
-.plot { height: 360px; width: 100%; }
+.plot { height: 340px; width: 100%; }
 @media (max-width: 540px) {
-  body { padding: 24px 14px; }
+  body { padding: 16px 12px; }
   .panel { padding: 12px; }
-  .plot { height: 300px; }
+  .plot { height: 260px; }
+  .metrics { gap: 24px; font-size: 20px; }
 }
