@@ -44,8 +44,17 @@ Topic 固定四段：`iotclass/byf/{设备ID}/telemetry`，**顺序不许改**�
 - ✅ 阶段 2-C（`96e366e`）：告警推送到 Telegram（`notify.py`，走代理，失败不影响巡检），33 个用例；**已真机验证**
 - ✅ **已部署上线**：RackNerd 1C1G / Ubuntu 24.04 洛杉矶，systemd 两个服务（`iot-collector`、`iot-alert`），`Restart=always` + 开机自启；跨机器链路已实测（本地设备 → MQTT → VPS 入库 → 手机告警）
 - ✅ **安全底座**：VPS 自建 Mosquitto（`127.0.0.1:1883`），关匿名、双账号（device/platform）、主题级 ACL
-- ⬜ **当前任务：命令下行** —— `POST /api/devices/{id}/command` → 发布 `iotclass/byf/{id}/cmd` → 设备执行并回 `ack`，`cmd_id` 防重放
-- ⬜ 之后：物联网测试专项（QoS 重复投递、断线重连）→ 数据清理 → Wokwi 虚拟 ESP32
+- ✅ **命令下行**（`152175c` + `d6a293e`）：网页按钮 → `POST /api/devices/{id}/command` → MQTT `cmd` → 设备执行 → `ack` → 入库；白名单 + `cmd_id` 防重放 + 回执确认
+- ✅ **功能完成**：采集、存储、离线判定、告警、看板、远程控制六项全通，75 个测试
+- ⬜ **当前任务：物联网测试专项** —— QoS 1 重复投递去重（`boot_id + seq`）、断线重连、心跳边界
+- ⬜ 之后：数据清理（保留 30 天）、告警历史表、Wokwi 虚拟 ESP32、README 截图与演示脚本
+
+## 命令下行约定
+
+- 命令白名单唯一来源：`command.ALLOWED_COMMANDS`，设备端与后端都从这里取
+- **必须先 `save_command` 再 `publish`**：设备毫秒级回执，顺序反了会把 `ok` 覆盖成 `sent`
+- 每条命令带 `cmd_id`，设备端去重（最多记 100 条）防重放
+- 发送失败标 `failed`，前端不再等回执
 
 ## MQTT 连接约定
 
