@@ -27,7 +27,7 @@
 ## 项目是什么
 
 **能远程控制的物联网设备监控平台**：
-设备上报 → MQTT(`broker.emqx.io:1883`) → Python 服务 → SQLite（单表 + 索引，**已实测不需要分表**）→ 心跳超时判离线 → 告警 → Web 看板 → 反向控制。
+设备上报 → MQTT（**VPS 自建 Mosquitto，账号认证 + ACL**）→ Python 服务 → SQLite（单表 + 索引，已实测不需要分表）→ 心跳超时判离线 → 告警 → Web 看板 → 反向控制。
 
 Topic 固定四段：`iotclass/byf/{设备ID}/telemetry`，**顺序不许改**（平台端按此切分）。
 
@@ -43,9 +43,15 @@ Topic 固定四段：`iotclass/byf/{设备ID}/telemetry`，**顺序不许改**�
 - ✅ 阶段 2-B（`cfdd83c`）：巡检 + 告警去重，26 个用例；**已手动验收**（停设备 → 告警一次 → 再跑不重复）
 - ✅ 阶段 2-C（`96e366e`）：告警推送到 Telegram（`notify.py`，走代理，失败不影响巡检），33 个用例；**已真机验证**
 - ✅ **已部署上线**：RackNerd 1C1G / Ubuntu 24.04 洛杉矶，systemd 两个服务（`iot-collector`、`iot-alert`），`Restart=always` + 开机自启；跨机器链路已实测（本地设备 → MQTT → VPS 入库 → 手机告警）
-- ⬜ **当前任务：阶段 3** —— Vue + ECharts 看板（设备列表、实时曲线、在线状态）
-- ⬜ 之后：阶段 4 弱网/去重测试；远程控制
-- 📌 部署经验与踩坑记录见 `README.md` 的「部署到云服务器」一节
+- ✅ **安全底座**：VPS 自建 Mosquitto（`127.0.0.1:1883`），关匿名、双账号（device/platform）、主题级 ACL
+- ⬜ **当前任务：命令下行** —— `POST /api/devices/{id}/command` → 发布 `iotclass/byf/{id}/cmd` → 设备执行并回 `ack`，`cmd_id` 防重放
+- ⬜ 之后：物联网测试专项（QoS 重复投递、断线重连）→ 数据清理 → Wokwi 虚拟 ESP32
+
+## MQTT 连接约定
+
+- 服务器地址、账号一律从 `.env` 的 `MQTT_*` 读取，**代码里不许再写死 broker**
+- 设备用 `MQTT_DEVICE_*`，平台用 `MQTT_PLATFORM_*`（最小权限）
+- 建客户端统一走 `mqtt_client.build_client(role)`；日志只打印 `host:port（账号 xxx）`，**绝不打印密码**
 
 ## 已修复的缺陷（留档，别再犯）
 

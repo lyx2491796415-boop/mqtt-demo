@@ -149,12 +149,58 @@ python -m pytest -v
 
 ---
 
-## 两个提醒
+## MQTT 服务器：自建，带认证和权限隔离
 
-**① 用的是公共测试服务器（broker.emqx.io），全世界都能连。**
-只适合练手，别往里发真实数据、密码、内网信息。等有自己的 VPS，换成自建 Mosquitto 并加账号密码。
+默认配置里 `MQTT_HOST` 留空会走公共测试服务器 `broker.emqx.io`（方便本地练手）。
+**线上用的是自建 Mosquitto**，同一个 VPS 上运行，只监听 `127.0.0.1:1883`。
 
-**② 连不上或丢包**：公共服务器偶尔限流，重跑一次即可。
+```bash
+apt-get install -y mosquitto mosquitto-clients
+
+# 建两个账号：密码交互式输入，不会出现在命令历史里
+mosquitto_passwd -c /etc/mosquitto/passwd device
+mosquitto_passwd    /etc/mosquitto/passwd platform
+
+# 权限清单：设备只能发自己的数据，平台能读所有设备
+cat > /etc/mosquitto/acl <<'EOF'
+user device
+topic write iotclass/byf/esp32-001/telemetry
+topic read  iotclass/byf/esp32-001/cmd
+topic write iotclass/byf/esp32-001/ack
+
+user platform
+topic read  iotclass/byf/+/telemetry
+topic write iotclass/byf/+/cmd
+topic read  iotclass/byf/+/ack
+EOF
+
+# 关键：allow_anonymous 必须写在 listener 块里才生效（Mosquitto 2.x）
+cat > /etc/mosquitto/conf.d/iot.conf <<'EOF'
+listener 1883 127.0.0.1
+allow_anonymous false
+password_file /etc/mosquitto/passwd
+acl_file /etc/mosquitto/acl
+EOF
+
+chown mosquitto:mosquitto /etc/mosquitto/passwd /etc/mosquitto/acl
+chmod 640 /etc/mosquitto/passwd
+chmod 700 /etc/mosquitto/acl
+systemctl restart mosquitto
+```
+
+验证（前者应被拒绝，后者应成功）：
+
+```bash
+mosquitto_pub -h 127.0.0.1 -t iotclass/byf/esp32-001/telemetry -m test   # not authorised
+mosquitto_pub -h 127.0.0.1 -u device -P '你的密码' -t iotclass/byf/esp32-001/telemetry -m hi
+```
+
+**两个坑记下来**：
+
+| 坑 | 现象 | 解决 |
+|---|---|---|
+| `allow_anonymous false` 写在 listener 之外 | 匿名仍能连上 | 必须写 `listener` 块 |
+| ACL 文件权限太宽 | 启动日志警告，未来版本拒绝加载 | `chmod 700` |
 
 ---
 
@@ -166,15 +212,15 @@ python -m pytest -v
 # 1. 环境（Ubuntu 24.04 自带 Python 3.12）
 apt-get install -y git python3-venv
 cd /root && git clone https://github.com/lyx2491796415-boop/mqtt-demo.git
-cd mqtt-demo && python3 -m venv .venv && .venv/bin/pip install paho-mqtt
+cd mqtt-demo && python3 -m venv .venv && .venv/bin/pip install paho-mqtt fastapi uvicorn
 
 # 2. 配置（Token 只写在服务器上，不进 git）
 #    用 printf/read 写 .env，避免编辑器操作失误
 #    TELEGRAM_PROXY 留空（境外服务器直连 Telegram）
 
-# 3. 两个 systemd 服务，崩了自动重启、开机自动启动
-systemctl enable --now iot-collector iot-alert
-systemctl is-active iot-collector iot-alert   # 期望 active / active
+# 3. 四个 systemd 服务，崩了自动重启、开机自动启动
+systemctl enable --now iot-collector iot-alert iot-web iot-device
+systemctl is-active iot-collector iot-alert iot-web iot-device   # 期望 4 个 active
 ```
 
 服务配置要点（完整 unit 见服务器 `/etc/systemd/system/`）：
