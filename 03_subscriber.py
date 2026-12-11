@@ -16,15 +16,14 @@ import json
 import sqlite3
 import time
 
-import paho.mqtt.client as mqtt
-
+import mqtt_client
 import store
 import topic
 
-BROKER = "broker.emqx.io"
-PORT = 1883
 TOPIC = "iotclass/byf/+/telemetry"     # 加号是通配符：订阅所有设备的遥测
 CLIENT_ID = "platform-sub"
+
+_connected_desc = ""      # 连接成功后打印用，不含密码
 
 received_count = 0
 saved_count = 0
@@ -79,12 +78,12 @@ def handle_message(conn, topic_str: str, payload: bytes):
 
 def on_connect(client, userdata, flags, reason_code, properties):
     if reason_code == 0:
-        print(f"[平台] 已连接 {BROKER}:{PORT}")
+        print(f"[平台] 已连接 {_connected_desc}")
         client.subscribe(TOPIC, qos=1)
         print(f"[订阅] {TOPIC}")
         print("等待设备上报... (Ctrl+C 停止)\n")
     else:
-        print(f"[失败] {reason_code}")
+        print(f"[失败] 连接被拒，reason_code={reason_code}")
 
 
 def on_message(client, userdata, msg):
@@ -97,13 +96,15 @@ def on_message(client, userdata, msg):
 
 
 def main():
-    global conn
+    global conn, _connected_desc
     conn = store.connect()
 
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=CLIENT_ID)
+    client, settings = mqtt_client.build_client("platform", client_id=CLIENT_ID)
+    _connected_desc = mqtt_client.describe(settings)
+
     client.on_connect = on_connect
     client.on_message = on_message
-    client.connect(BROKER, PORT, keepalive=60)
+    client.connect(settings["host"], settings["port"], keepalive=60)
 
     try:
         client.loop_forever()      # 阻塞在这里，一直收

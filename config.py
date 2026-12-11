@@ -30,3 +30,29 @@ def get(key: str, default: str = "", path=None) -> str:
     if value is not None:
         return value
     return load_env(path).get(key, default)
+
+
+# 没配置 MQTT_HOST 时退回公共测试服务器，保证老配置照样能跑
+DEFAULT_MQTT_HOST = "broker.emqx.io"
+
+
+def mqtt_settings(role: str) -> dict:
+    """按角色取 MQTT 连接参数。
+
+    role = "device"   设备端（只发自己主题、收自己命令）
+    role = "platform" 平台端（读所有设备、发命令）
+
+    两个角色用不同账号，是「最小权限」的落地：
+    设备密码泄露也拿不到别的设备数据。
+    """
+    if role not in ("device", "platform"):
+        raise ValueError(f"role 只能是 device 或 platform，收到 {role!r}")
+
+    prefix = "MQTT_DEVICE" if role == "device" else "MQTT_PLATFORM"
+
+    return {
+        "host": get("MQTT_HOST", DEFAULT_MQTT_HOST),
+        "port": int(get("MQTT_PORT", "1883")),
+        "user": get(f"{prefix}_USER", ""),
+        "password": get(f"{prefix}_PASSWORD", ""),
+    }

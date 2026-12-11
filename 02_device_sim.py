@@ -2,8 +2,10 @@
 02_device_sim.py —— 模拟一台真实的物联网设备
 
 持续上报温湿度，直到你按 Ctrl+C 停止。
-这就是项目 2「Python 设备模拟器」的最小版本：
-以后要做 50 台并发、断线重连、QoS 对比，都是在这个骨架上加。
+
+连接信息从 .env 读（见 .env.example）：
+- 没配 MQTT_HOST 时，退回公共服务器 broker.emqx.io
+- 配了 MQTT_DEVICE_USER / MQTT_DEVICE_PASSWORD 就用账号连接
 
 用法：
     python 02_device_sim.py
@@ -12,32 +14,29 @@
 import json
 import random
 import time
-import uuid
 
-import paho.mqtt.client as mqtt
+import mqtt_client
+import topic as topic_mod
 
-BROKER = "broker.emqx.io"
-PORT = 1883
 DEVICE_ID = "esp32-001"
-TOPIC = f"iotclass/byf/{DEVICE_ID}/telemetry"
-CLIENT_ID = DEVICE_ID + "-" + uuid.uuid4().hex[:6]
+TOPIC = topic_mod.build_topic(DEVICE_ID)
 
 INTERVAL = 2          # 上报周期（秒）
 
 
-def on_connect(client, userdata, flags, reason_code, properties):
-    if reason_code == 0:
-        print(f"[设备 {DEVICE_ID}] 上线成功，每 {INTERVAL} 秒上报一次")
-        print(f"[主题] {TOPIC}")
-        print("按 Ctrl+C 停止\n")
-    else:
-        print(f"[失败] {reason_code}")
-
-
 def main():
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=CLIENT_ID)
+    client, settings = mqtt_client.build_client("device", client_id=DEVICE_ID + "-sim")
+
+    def on_connect(c, userdata, flags, reason_code, properties):
+        if reason_code == 0:
+            print(f"[设备 {DEVICE_ID}] 已连接 {mqtt_client.describe(settings)}")
+            print(f"[主题] {TOPIC}")
+            print(f"每 {INTERVAL} 秒上报一次，按 Ctrl+C 停止\n")
+        else:
+            print(f"[失败] 连接被拒，reason_code={reason_code}")
+
     client.on_connect = on_connect
-    client.connect(BROKER, PORT, keepalive=60)
+    client.connect(settings["host"], settings["port"], keepalive=60)
     client.loop_start()
     time.sleep(1)
 
