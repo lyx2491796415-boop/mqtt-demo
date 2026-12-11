@@ -14,35 +14,34 @@
 import json
 import random
 import time
+from collections import deque
+from datetime import datetime, timezone
+from threading import Lock
 
+import command
 import mqtt_client
 import topic as topic_mod
 
 DEVICE_ID = "esp32-001"
 TOPIC = topic_mod.build_topic(DEVICE_ID)
+# 主题和白名单都从 command.py 来，避免两边各写一份、以后改协议对不上
+CMD_TOPIC = command.cmd_topic(DEVICE_ID)
+ACK_TOPIC = command.ack_topic(DEVICE_ID)
+COMMANDS = set(command.ALLOWED_COMMANDS)
 
 INTERVAL = 2          # 上报周期（秒）
 
 
 def main():
     client, settings = mqtt_client.build_client("device", client_id=DEVICE_ID + "-sim")
-
-    def on_connect(c, userdata, flags, reason_code, properties):
-        if reason_code == 0:
-            print(f"[设备 {DEVICE_ID}] 已连接 {mqtt_client.describe(settings)}")
-            print(f"[主题] {TOPIC}")
-            print(f"每 {INTERVAL} 秒上报一次，按 Ctrl+C 停止\n")
-        else:
-            print(f"[失败] 连接被拒，reason_code={reason_code}")
-
-    client.on_connect = on_connect
-    client.connect(settings["host"], settings["port"], keepalive=60)
-    client.loop_start()
-    time.sleep(1)
-
     seq = 0
-    try:
-        while True:
+    seq_lock = Lock()
+    executed = set()
+    execution_order = deque()
+
+    def publish_telemetry(c):
+        nonlocal seq
+        with seq_lock:
             payload = {
                 "device": DEVICE_ID,
                 "temp": round(25 + random.random() * 3, 1),
@@ -50,10 +49,78 @@ def main():
                 "seq": seq,
                 "ts": int(time.time()),
             }
-            client.publish(TOPIC, json.dumps(payload), qos=1)
-            print(f"[{time.strftime('%H:%M:%S')}] 上报 seq={seq}  "
-                  f"temp={payload['temp']}°C  humi={payload['humi']}%")
+            c.publish(TOPIC, json.dumps(payload), qos=1)
             seq += 1
+        print(f"[{time.strftime('%H:%M:%S')}] 上报 seq={payload['seq']}  "
+              f"temp={payload['temp']}°C  humi={payload['humi']}%")
+
+    def on_message(c, userdata, message):
+        nonlocal seq
+        if message.topic != CMD_TOPIC:
+            return
+        try:
+            data = json.loads(message.payload)
+        except (ValueError, RecursionError):
+            print("[跳过] 命令不是有效的 JSON")
+            return
+        if not isinstance(data, dict):
+            print("[跳过] 命令必须是 JSON 对象")
+            return
+        command = data.get("command")
+        if not isinstance(command, str) or command not in COMMANDS:
+            print("[跳过] 不支持的命令")
+            return
+        cmd_id = data.get("cmd_id")
+        if not isinstance(cmd_id, str) or not cmd_id.strip() or data.get("device_id") != DEVICE_ID:
+            print("[跳过] 命令 ID 无效或目标设备不匹配")
+            return
+        if cmd_id in executed:
+            print("[跳过] 重复命令，忽略")
+            return
+
+        if command == "reboot":
+            with seq_lock:
+                print("设备重启中…")
+                seq = 0
+            detail = "已重启"
+        elif command == "blink":
+            print("LED 闪一下")
+            detail = "已闪灯"
+        else:
+            publish_telemetry(c)
+            detail = "已补发一条"
+
+        if len(execution_order) == 100:
+            executed.remove(execution_order.popleft())
+        execution_order.append(cmd_id)
+        executed.add(cmd_id)
+        ack = {
+            "cmd_id": cmd_id,
+            "device_id": DEVICE_ID,
+            "status": "ok",
+            "detail": detail,
+            "ts": datetime.now(timezone.utc).isoformat(),
+        }
+        c.publish(ACK_TOPIC, json.dumps(ack, ensure_ascii=False), qos=1)
+
+    def on_connect(c, userdata, flags, reason_code, properties):
+        if reason_code == 0:
+            c.subscribe(CMD_TOPIC, qos=1)
+            print(f"[设备 {DEVICE_ID}] 已连接 {mqtt_client.describe(settings)}")
+            print(f"[主题] {TOPIC}")
+            print(f"每 {INTERVAL} 秒上报一次，按 Ctrl+C 停止\n")
+        else:
+            print(f"[失败] 连接被拒，reason_code={reason_code}")
+
+    client.on_connect = on_connect
+    client.on_message = on_message
+    client.connect(settings["host"], settings["port"], keepalive=60)
+    client.loop_start()
+    time.sleep(1)
+
+    try:
+        while True:
+            publish_telemetry(client)
             time.sleep(INTERVAL)
     except KeyboardInterrupt:
         print("\n[停止] 设备下线")
