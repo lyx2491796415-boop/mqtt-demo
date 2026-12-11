@@ -42,15 +42,13 @@ if (!window.Vue) {
       // 而不是拉一条斜直线假装数据是连续的。
       const GAP_SECONDS = 30;
 
-      function buildSeries(items, pick) {
+      function buildSeries(items, pick, gapSeconds) {
         const points = [];
         let prev = null;
         for (const row of items) {
           const t = Date.parse(row.ts);
-          if (prev !== null && (t - prev) / 1000 > GAP_SECONDS) {
-            // 断点：在缺口两侧各放一个 null，让线真正断开
-            points.push([prev, null]);
-            points.push([t, null]);
+          if (prev !== null && (t - prev) / 1000 > gapSeconds) {
+            points.push([(prev + t) / 2, null]);
           }
           points.push([t, pick(row)]);
           prev = t;
@@ -85,8 +83,10 @@ if (!window.Vue) {
           const sampling = items.length > 1500 ? { sampling: 'lttb' } : {};
           // 第二个参数 true = notMerge：整份配置重建，旧坐标轴和旧 sampling 不会残留。
           // 比先 clear() 再 setOption 少一次空白闪烁。
-          const tempData = buildSeries(items, row => row.temp);
-          const humiData = buildSeries(items, row => row.humi);
+          // 聚合后，相邻时间桶的间隔是 bucket 秒。跳过一个桶才需要断线。
+          const gapSeconds = result.bucket || GAP_SECONDS;
+          const tempData = buildSeries(items, row => row.temp, gapSeconds);
+          const humiData = buildSeries(items, row => row.humi, gapSeconds);
           pointCount.value = items.length;
           chart.setOption({
             tooltip: { trigger: 'axis' },
@@ -96,9 +96,9 @@ if (!window.Vue) {
             yAxis: [{ type: 'value', name: '温度 °C', scale: true },
                     { type: 'value', name: '湿度 %', scale: true }],
             series: [
-              { name: '温度', type: 'line', showSymbol: false, connectNulls: false, ...sampling,
+              { name: '温度', type: 'line', showSymbol: items.length <= 100, symbolSize: 5, connectNulls: false, ...sampling,
                 data: tempData, color: '#00796b' },
-              { name: '湿度', type: 'line', showSymbol: false, connectNulls: false, yAxisIndex: 1, ...sampling,
+              { name: '湿度', type: 'line', showSymbol: items.length <= 100, symbolSize: 5, connectNulls: false, yAxisIndex: 1, ...sampling,
                 data: humiData, color: '#315fbd' }
             ]
           }, true);
