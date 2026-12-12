@@ -135,9 +135,66 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .commands button:disabled { opacity: .5; }
 .command-status { margin-bottom: 10px; }
 .plot { height: 340px; width: 100%; }
+
+/* ---------- 视觉细节 ---------- */
+
+/* 数字等宽：温湿度每 10 秒跳变时不会左右抖动 */
+.metrics .num { font-variant-numeric: tabular-nums; }
+
+/* 卡片微交互：鼠标移上去轻微上浮，点击有回落 */
+.card { transition: transform .15s ease, box-shadow .15s ease,
+                   background-color .25s ease, border-color .25s ease; }
+.card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(8, 40, 46, .08); }
+.card:active { transform: translateY(0); }
+.card[aria-pressed="true"] { transform: translateY(-2px); }
+
+/* 状态徽章：在线/离线切换时颜色渐变，不突兀 */
+.status { transition: background-color .3s ease, color .3s ease; }
+
+/* 骨架屏 */
+.skeleton-card { display: flex; flex-direction: column; gap: 10px; min-height: 132px; }
+.skeleton {
+  display: block; height: 12px; border-radius: 6px;
+  background: linear-gradient(90deg, var(--card-border) 25%, transparent 37%, var(--card-border) 63%);
+  background-size: 400% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+.skeleton.tall { height: 26px; margin: 6px 0; }
+.skeleton-line.w40 { width: 40%; }
+.skeleton-line.w60 { width: 60%; }
+.skeleton-line.w80 { width: 80%; }
+@keyframes shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+  .card, .card:hover, .card:active, .card[aria-pressed="true"] { transform: none; }
+}
+
+/* 空状态：给出下一步动作，而不是一句"暂无数据" */
+.empty-state { display: flex; flex-direction: column; gap: 6px; line-height: 1.6; }
+.empty-state code {
+  background: var(--bg); border: 1px solid var(--card-border);
+  padding: 1px 6px; border-radius: 5px; font-size: 13px;
+}
+
+/* 曲线加载骨架 */
+.plot-skeleton {
+  height: 340px; display: flex; align-items: center; justify-content: center;
+  gap: 10px; color: var(--muted); font-size: 14px;
+  border: 1px dashed var(--card-border); border-radius: 10px;
+}
+.spinner {
+  width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid var(--card-border); border-top-color: var(--accent);
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
 @media (max-width: 540px) {
   body { padding: 16px 12px; }
   .panel { padding: 12px; }
-  .plot { height: 260px; }
+  .plot, .plot-skeleton { height: 260px; }
   .metrics { gap: 24px; font-size: 20px; }
 }

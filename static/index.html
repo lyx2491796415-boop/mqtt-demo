@@ -4,11 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>物联网设备监控</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <meta name="theme-color" content="#006659">
   <!-- 版本号用于强制浏览器重新下载；每次改前端把 v 加 1 -->
-  <link rel="stylesheet" href="/static/dashboard.css?v=8">
+  <link rel="stylesheet" href="/static/dashboard.css?v=9">
   <script defer src="/static/vendor/vue.global.prod.js"></script>
   <script defer src="/static/vendor/echarts.min.js"></script>
-  <script defer src="/static/dashboard.js?v=8"></script>
+  <script defer src="/static/dashboard.js?v=9"></script>
   <script>
     // 尽早设置主题，避免刷新时先白后黑的闪屏
     (function () {
@@ -38,9 +40,23 @@
       </header>
       <section aria-labelledby="devices-heading">
         <h2 id="devices-heading">设备</h2>
-        <p v-if="loading && !refreshedAt" role="status">正在加载设备…</p>
         <p v-if="error" role="alert" class="notice">{{ error }}</p>
-        <p v-if="!loading && !error && !devices.length" class="notice">暂无设备。收到设备上报后会显示在这里。</p>
+
+        <!-- 首屏加载：骨架卡片，避免白屏 -->
+        <div v-if="loading && !refreshedAt" class="grid" aria-hidden="true">
+          <div v-for="n in 3" :key="n" class="card skeleton-card">
+            <span class="skeleton skeleton-line w60"></span>
+            <span class="skeleton skeleton-line w40 tall"></span>
+            <span class="skeleton skeleton-line w80"></span>
+          </div>
+        </div>
+
+        <!-- 空状态：告诉用户下一步做什么 -->
+        <div v-if="!loading && !error && !devices.length" class="notice empty-state">
+          <strong>还没有设备上报</strong>
+          <span>在服务器或本地运行 <code>02_device_sim.py</code>，几秒后这里就会出现设备。</span>
+        </div>
+
         <div class="grid">
           <button v-for="device in devices" :key="device.device_id" class="card"
                   :class="{ 'is-offline': device.status !== 'online' }"
@@ -50,8 +66,8 @@
               <span class="status" :class="{ online: device.status === 'online' }"><i></i>{{ device.status === 'online' ? '在线' : '离线' }}</span>
             </span>
             <span class="metrics">
-              <span><small>温度</small>{{ reading(device.last_temp) }}<span class="unit">°C</span></span>
-              <span><small>湿度</small>{{ reading(device.last_humi) }}<span class="unit">%</span></span>
+              <span><small>温度</small><span class="num">{{ reading(device.last_temp) }}</span><span class="unit">°C</span></span>
+              <span><small>湿度</small><span class="num">{{ reading(device.last_humi) }}</span><span class="unit">%</span></span>
             </span>
             <span class="muted" :title="new Date(device.last_seen).toLocaleString('zh-CN')">最后上报 {{ relative(device.last_seen) }}</span>
           </button>
@@ -71,8 +87,13 @@
                   :disabled="sending" @click="send(c.name)">{{ c.label }}</button>
         </div>
         <p v-if="commandStatus" role="status" class="muted command-status">{{ commandStatus }}</p>
-        <p v-if="historyMessage" role="status" class="muted">{{ historyMessage }}</p>
         <p v-if="truncated" class="muted">数据较多，曲线仅显示此时间范围内最新的记录。</p>
+
+        <!-- 曲线加载骨架：切时间档时不是只有一句话 -->
+        <div v-if="historyMessage" class="plot-skeleton" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>{{ historyMessage }}</span>
+        </div>
         <div v-show="!historyMessage" ref="plot" class="plot" aria-label="温度和湿度历史曲线"></div>
       </section>
     </main>
