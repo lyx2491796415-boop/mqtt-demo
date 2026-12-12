@@ -247,6 +247,22 @@ def create_app(db_path=store.DB_PATH, publisher=None):
             raise HTTPException(404, "命令不存在")
         return row
 
+    @app.get("/api/alerts")
+    def alerts(
+        device_id: str | None = None,
+        limit: int = Query(20, ge=1, le=200),
+        offset: int = Query(0, ge=0),
+    ):
+        """告警历史，按判定时间倒序。"""
+        try:
+            with closing(store.connect_readonly(db_path)) as conn:
+                items = store.recent_alerts(conn, device_id, limit, offset)
+                total = store.count_alerts(conn, device_id)
+        except sqlite3.OperationalError as exc:
+            raise HTTPException(503, "设备数据库暂不可用") from exc
+
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
+
     return app
 
 

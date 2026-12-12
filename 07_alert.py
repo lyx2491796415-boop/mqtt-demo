@@ -8,6 +8,7 @@ r"""07_alert.py —— 阶段 2-C：巡检离线设备，控制台告警 + 推�
 """
 
 import argparse
+import sqlite3
 import time
 from datetime import datetime, timezone
 
@@ -42,10 +43,17 @@ def check_once(conn, timeout_seconds=None, now=None, notifier=None):
         line = format_alert(device, now, last_seen)
 
         print(line)
-        if notifier is not None and not notifier(line):
+        pushed = notifier is not None and notifier(line) is True
+        if notifier is not None and not pushed:
             print("[推送失败] 控制台已记录，本条不再重试")
 
-        store.mark_alerted(conn, device["device_id"], now.isoformat(timespec="seconds"))
+        try:
+            store.record_offline_alert(
+                conn, device["device_id"], now.astimezone(timezone.utc).isoformat(timespec="seconds"),
+                device["last_seen"], int((now - last_seen).total_seconds()), int(pushed),
+            )
+        except sqlite3.Error as exc:
+            print(f"[告警入库失败] 设备 {device['device_id']}：{exc}，下轮巡检再试")
         alerts.append(device["device_id"])
 
     return alerts

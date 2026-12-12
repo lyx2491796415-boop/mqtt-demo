@@ -67,6 +67,18 @@ CREATE TABLE IF NOT EXISTS commands (
 """
 
 
+CREATE_ALERTS_SQL = """
+CREATE TABLE IF NOT EXISTS alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id TEXT NOT NULL,
+    alerted_at TEXT NOT NULL,
+    last_seen TEXT NOT NULL,
+    offline_seconds INTEGER NOT NULL,
+    pushed INTEGER NOT NULL DEFAULT 0
+)
+"""
+
+
 def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
     """打开数据库；如果 telemetry 表不存在就建出来。"""
     conn = sqlite3.connect(db_path)
@@ -75,6 +87,7 @@ def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
     conn.execute(INDEX_SQL)
     conn.execute(CREATE_DEVICES_SQL)
     conn.execute(CREATE_COMMANDS_SQL)
+    conn.execute(CREATE_ALERTS_SQL)
 
     columns = {row[1] for row in conn.execute("PRAGMA table_info(devices)")}
     if "alerted_at" not in columns:
@@ -261,6 +274,51 @@ def mark_alerted(conn, device_id, alerted_at=None):
         (alerted_at, device_id),
     )
     conn.commit()
+
+
+def _insert_alert(conn, device_id, alerted_at, last_seen, offline_seconds, pushed) -> int:
+    return conn.execute(
+        """
+        INSERT INTO alerts (device_id, alerted_at, last_seen, offline_seconds, pushed)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (device_id, alerted_at, last_seen, offline_seconds, pushed),
+    ).lastrowid
+
+
+def save_alert(conn, device_id, alerted_at, last_seen, offline_seconds, pushed) -> int:
+    with conn:
+        return _insert_alert(conn, device_id, alerted_at, last_seen, offline_seconds, pushed)
+
+
+def record_offline_alert(conn, device_id, alerted_at, last_seen, offline_seconds, pushed) -> bool:
+    """同一个事务写历史和标记，且只标记巡检时看到的那次心跳。"""
+    with conn:
+        updated = conn.execute(
+            """
+            UPDATE devices SET alerted_at = ?
+            WHERE device_id = ? AND last_seen = ? AND alerted_at IS NULL
+            """,
+            (alerted_at, device_id, last_seen),
+        ).rowcount
+        if not updated:
+            return False
+        _insert_alert(conn, device_id, alerted_at, last_seen, offline_seconds, pushed)
+        return True
+
+
+def recent_alerts(conn, device_id=None, limit=50, offset=0) -> list[dict]:
+    where, args = ("", ()) if device_id is None else (" WHERE device_id = ?", (device_id,))
+    rows = conn.execute(
+        "SELECT * FROM alerts" + where + " ORDER BY alerted_at DESC, id DESC LIMIT ? OFFSET ?",
+        (*args, limit, offset),
+    )
+    return [dict(row) for row in rows]
+
+
+def count_alerts(conn, device_id=None) -> int:
+    where, args = ("", ()) if device_id is None else (" WHERE device_id = ?", (device_id,))
+    return conn.execute("SELECT COUNT(*) FROM alerts" + where, args).fetchone()[0]
 
 
 # ---------------- 命令记录 ----------------

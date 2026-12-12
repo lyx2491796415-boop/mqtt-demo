@@ -96,6 +96,32 @@
         </div>
         <div v-show="!historyMessage" ref="plot" class="plot" aria-label="温度和湿度历史曲线"></div>
       </section>
+    <section aria-labelledby="alerts-heading">
+        <h2 id="alerts-heading">告警记录
+          <span class="muted point-count">共 {{ alertsTotal }} 条</span>
+        </h2>
+        <p v-if="!alerts.length" class="notice">
+          还没有告警。设备超过 3 分钟没有上报时，这里会留下一条记录。
+        </p>
+        <div v-else class="alerts-table" role="table" aria-label="告警历史">
+          <div class="alerts-row alerts-head" role="row">
+            <span role="columnheader">设备</span>
+            <span role="columnheader">判定时间</span>
+            <span role="columnheader">离线时长</span>
+            <span role="columnheader">手机推送</span>
+          </div>
+          <div v-for="a in alerts" :key="a.id" class="alerts-row" role="row">
+            <span role="cell"><strong>{{ a.device_id }}</strong></span>
+            <span role="cell" :title="a.alerted_at">{{ formatTime(a.alerted_at) }}</span>
+            <span role="cell">{{ formatDuration(a.offline_seconds) }}</span>
+            <span role="cell">
+              <span class="push-badge" :class="{ ok: a.pushed === 1 }">
+                {{ a.pushed === 1 ? '已推送' : '未推送' }}
+              </span>
+            </span>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 </body>

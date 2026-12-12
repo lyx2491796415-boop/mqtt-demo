@@ -17,6 +17,8 @@ if (!window.Vue) {
       const sending = ref(false);
       const commandStatus = ref('');
       const theme = ref(document.documentElement.getAttribute('data-theme') || 'light');
+      const alerts = ref([]);
+      const alertsTotal = ref(0);
       const commands = [
         { name: 'reboot', label: '重启设备' },
         { name: 'blink', label: '闪一下灯' },
@@ -43,6 +45,33 @@ if (!window.Vue) {
           loading.value = false;
           timer = setTimeout(refresh, 10000);
         }
+        await loadAlerts();
+      }
+
+      // 告警历史：单独请求，失败不影响设备列表
+      async function loadAlerts() {
+        try {
+          const data = await getJson('/api/alerts?limit=20');
+          alerts.value = data.items;
+          alertsTotal.value = data.total;
+        } catch {
+          alerts.value = [];
+          alertsTotal.value = 0;
+        }
+      }
+
+      function formatTime(iso) {
+        if (!iso) return '—';
+        const d = new Date(iso);
+        return isNaN(d) ? iso : d.toLocaleString('zh-CN', { hour12: false });
+      }
+
+      function formatDuration(seconds) {
+        const s = Number(seconds) || 0;
+        if (s < 60) return `${s} 秒`;
+        const m = Math.floor(s / 60);
+        const rest = s % 60;
+        return rest ? `${m} 分 ${rest} 秒` : `${m} 分钟`;
       }
 
       // 断线空白填充：相邻两点相隔超过这个秒数，就认为中间「没有数据」，
@@ -215,6 +244,7 @@ if (!window.Vue) {
         ranges, activeRange, changeRange, truncated, pointCount,
         commands, send, sending, commandStatus,
         theme, toggleTheme,
+        alerts, alertsTotal, formatTime, formatDuration,
         refresh: () => { clearTimeout(timer); refresh(); },
         reading: (value) => value == null ? '—' : value
       };

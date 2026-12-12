@@ -192,9 +192,25 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* 告警记录表 */
+.alerts-table { border: 1px solid var(--card-border); border-radius: 12px; overflow: hidden; background: var(--card); }
+.alerts-row { display: grid; grid-template-columns: 1.4fr 1.6fr 1fr 0.9fr; gap: 12px; padding: 11px 16px; font-size: 14px; align-items: center; }
+.alerts-row + .alerts-row { border-top: 1px solid var(--card-border); }
+.alerts-head { background: var(--bg); font-size: 13px; color: var(--muted); font-weight: 600; }
+.alerts-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.push-badge {
+  display: inline-block; padding: 2px 9px; border-radius: 999px;
+  font-size: 12px; font-weight: 600;
+  background: var(--status-bg); color: var(--status-fg);
+}
+.push-badge.ok { background: var(--online-bg); color: var(--online-fg); }
+
 @media (max-width: 540px) {
   body { padding: 16px 12px; }
   .panel { padding: 12px; }
   .plot, .plot-skeleton { height: 260px; }
   .metrics { gap: 24px; font-size: 20px; }
+  /* 窄屏下告警表改两列，避免字被挤没 */
+  .alerts-row { grid-template-columns: 1.2fr 1fr; gap: 6px 10px; }
+  .alerts-head { display: none; }
 }
