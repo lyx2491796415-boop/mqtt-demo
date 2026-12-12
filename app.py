@@ -252,12 +252,14 @@ def create_app(db_path=store.DB_PATH, publisher=None):
         device_id: str | None = None,
         limit: int = Query(20, ge=1, le=200),
         offset: int = Query(0, ge=0),
+        since: str | None = Query(None, description="ISO8601，统计与列表的下界（含）"),
+        until: str | None = Query(None, description="ISO8601，上界（不含）"),
     ):
-        """告警历史，按判定时间倒序。"""
+        """告警历史，按判定时间倒序。since/until 用于「今日告警数」这类时间窗口统计。"""
         try:
             with closing(store.connect_readonly(db_path)) as conn:
                 items = store.recent_alerts(conn, device_id, limit, offset)
-                total = store.count_alerts(conn, device_id)
+                total = store.count_alerts(conn, device_id, since, until)
         except sqlite3.OperationalError as exc:
             raise HTTPException(503, "设备数据库暂不可用") from exc
 

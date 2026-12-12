@@ -5,18 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>物联网设备监控</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-  <meta name="theme-color" content="#006659">
+  <meta name="theme-color" content="#11151c">
   <!-- 版本号用于强制浏览器重新下载；每次改前端把 v 加 1 -->
-  <link rel="stylesheet" href="/static/dashboard.css?v=9">
+  <link rel="stylesheet" href="/static/dashboard.css?v=10">
   <script defer src="/static/vendor/vue.global.prod.js"></script>
   <script defer src="/static/vendor/echarts.min.js"></script>
-  <script defer src="/static/dashboard.js?v=9"></script>
+  <script defer src="/static/dashboard.js?v=10"></script>
   <script>
     // 尽早设置主题，避免刷新时先白后黑的闪屏
     (function () {
       var saved = localStorage.getItem('iot-theme');
-      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-      var theme = saved || (prefersDark ? 'dark' : 'light');
+      var theme = saved === 'light' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', theme);
     })();
   </script>
@@ -38,6 +37,12 @@
           <button class="refresh" @click="refresh" :disabled="loading">刷新</button>
         </div>
       </header>
+      <dl class="kpis" aria-label="监控概览">
+        <div><dt>设备总数</dt><dd>{{ refreshedAt ? devices.length : '—' }}</dd></div>
+        <div><dt>在线</dt><dd class="online-value">{{ refreshedAt ? onlineCount : '—' }}</dd></div>
+        <div><dt>离线</dt><dd class="offline-value">{{ refreshedAt ? devices.length - onlineCount : '—' }}</dd></div>
+        <div><dt>今日告警数</dt><dd>{{ todayAlerts ?? '—' }}</dd></div>
+      </dl>
       <section aria-labelledby="devices-heading">
         <h2 id="devices-heading">设备</h2>
         <p v-if="error" role="alert" class="notice">{{ error }}</p>
@@ -69,12 +74,12 @@
               <span><small>温度</small><span class="num">{{ reading(device.last_temp) }}</span><span class="unit">°C</span></span>
               <span><small>湿度</small><span class="num">{{ reading(device.last_humi) }}</span><span class="unit">%</span></span>
             </span>
-            <span class="muted" :title="new Date(device.last_seen).toLocaleString('zh-CN')">最后上报 {{ relative(device.last_seen) }}</span>
+            <span class="card-footer muted" :title="new Date(device.last_seen).toLocaleString('zh-CN')">最后上报 {{ relative(device.last_seen) }} <span aria-hidden="true">›</span></span>
           </button>
         </div>
       </section>
       <section v-if="selected" class="panel" aria-labelledby="chart-heading">
-        <h2 id="chart-heading">{{ selected }} · 最近 {{ activeRange.label }}
+        <div class="panel-header"><h2 id="chart-heading">{{ selected }} · 最近 {{ activeRange.label }}
           <span class="muted point-count">{{ pointCount }} 个数据点</span>
         </h2>
         <div class="chart-ranges" role="group" aria-label="曲线时间范围">
@@ -82,7 +87,7 @@
                   :aria-pressed="activeRange.minutes === range.minutes"
                   @click="changeRange(range)">{{ range.label }}</button>
         </div>
-        <div class="commands" role="group" aria-label="远程控制">
+        </div><div class="commands" role="group" aria-label="远程控制">
           <button v-for="c in commands" :key="c.name" type="button"
                   :disabled="sending" @click="send(c.name)">{{ c.label }}</button>
         </div>
@@ -91,7 +96,7 @@
 
         <!-- 曲线加载骨架：切时间档时不是只有一句话 -->
         <div v-if="historyMessage" class="plot-skeleton" role="status">
-          <span class="spinner" aria-hidden="true"></span>
+
           <span>{{ historyMessage }}</span>
         </div>
         <div v-show="!historyMessage" ref="plot" class="plot" aria-label="温度和湿度历史曲线"></div>
@@ -113,7 +118,7 @@
           <div v-for="a in alerts" :key="a.id" class="alerts-row" role="row">
             <span role="cell"><strong>{{ a.device_id }}</strong></span>
             <span role="cell" :title="a.alerted_at">{{ formatTime(a.alerted_at) }}</span>
-            <span role="cell">{{ formatDuration(a.offline_seconds) }}</span>
+            <span role="cell" class="duration">{{ formatDuration(a.offline_seconds) }}</span>
             <span role="cell">
               <span class="push-badge" :class="{ ok: a.pushed === 1 }">
                 {{ a.pushed === 1 ? '已推送' : '未推送' }}

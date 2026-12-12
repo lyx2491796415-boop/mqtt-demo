@@ -316,8 +316,23 @@ def recent_alerts(conn, device_id=None, limit=50, offset=0) -> list[dict]:
     return [dict(row) for row in rows]
 
 
-def count_alerts(conn, device_id=None) -> int:
-    where, args = ("", ()) if device_id is None else (" WHERE device_id = ?", (device_id,))
+def count_alerts(conn, device_id=None, since=None, until=None) -> int:
+    """统计告警条数。since/until 是 ISO8601 字符串，用于按时间窗口统计（例如"今日"）。
+
+    放在 SQL 里算，不要拉回前端分页数——告警会一直增长，分页数会越来越慢。
+    """
+    clauses, args = [], []
+    if device_id is not None:
+        clauses.append("device_id = ?")
+        args.append(device_id)
+    if since is not None:
+        clauses.append("alerted_at >= ?")
+        args.append(since)
+    if until is not None:
+        clauses.append("alerted_at < ?")
+        args.append(until)
+
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     return conn.execute("SELECT COUNT(*) FROM alerts" + where, args).fetchone()[0]
 
 

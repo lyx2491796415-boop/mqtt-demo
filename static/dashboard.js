@@ -3,7 +3,7 @@ if (!window.Vue) {
 } else {
   Vue.createApp({
     setup() {
-      const { ref, nextTick, onMounted, onBeforeUnmount } = Vue;
+      const { ref, computed, nextTick, onMounted, onBeforeUnmount } = Vue;
       const devices = ref([]), loading = ref(true), error = ref(''), refreshedAt = ref('');
       const selected = ref(''), historyMessage = ref(''), plot = ref(null);
       const ranges = [
@@ -16,9 +16,11 @@ if (!window.Vue) {
       const pointCount = ref(0);
       const sending = ref(false);
       const commandStatus = ref('');
-      const theme = ref(document.documentElement.getAttribute('data-theme') || 'light');
+      const theme = ref(document.documentElement.getAttribute('data-theme') || 'dark');
       const alerts = ref([]);
       const alertsTotal = ref(0);
+      const todayAlerts = ref(null);
+      const onlineCount = computed(() => devices.value.filter(device => device.status === 'online').length);
       const commands = [
         { name: 'reboot', label: '重启设备' },
         { name: 'blink', label: '闪一下灯' },
@@ -48,15 +50,26 @@ if (!window.Vue) {
         await loadAlerts();
       }
 
-      // 告警历史：单独请求，失败不影响设备列表
+      // 告警历史：表格取最近 20 条；今日数量交给后端 SQL 统计，不在前端翻页数。
       async function loadAlerts() {
         try {
-          const data = await getJson('/api/alerts?limit=20');
-          alerts.value = data.items;
-          alertsTotal.value = data.total;
+          const now = new Date();
+          const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+          const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+          const [recent, today] = await Promise.all([
+            getJson('/api/alerts?limit=20'),
+            getJson(
+              '/api/alerts?limit=1&since=' + encodeURIComponent(start.toISOString()) +
+              '&until=' + encodeURIComponent(end.toISOString())
+            )
+          ]);
+          alerts.value = recent.items;
+          alertsTotal.value = recent.total;
+          todayAlerts.value = today.total;
         } catch {
           alerts.value = [];
           alertsTotal.value = 0;
+          todayAlerts.value = null;
         }
       }
 
@@ -129,13 +142,14 @@ if (!window.Vue) {
           const isDark = theme.value === 'dark';
           const axisColor = isDark ? '#9ab0b6' : '#526970';
           const textColor = isDark ? '#e3edef' : '#172b32';
-          const tempColor = isDark ? '#3ddc97' : '#00796b';
+          const tempColor = isDark ? '#f2bd78' : '#874700';
           const humiColor = isDark ? '#7aa8ff' : '#315fbd';
           const axisLine = { lineStyle: { color: isDark ? '#2a3b44' : '#d5e3e5' } };
           const axisLabel = { color: axisColor };
 
           chart.setOption({
             backgroundColor: 'transparent',
+            animation: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
             tooltip: {
               trigger: 'axis',
               backgroundColor: isDark ? '#17222a' : '#ffffff',
@@ -244,7 +258,7 @@ if (!window.Vue) {
         ranges, activeRange, changeRange, truncated, pointCount,
         commands, send, sending, commandStatus,
         theme, toggleTheme,
-        alerts, alertsTotal, formatTime, formatDuration,
+        alerts, alertsTotal, todayAlerts, onlineCount, formatTime, formatDuration,
         refresh: () => { clearTimeout(timer); refresh(); },
         reading: (value) => value == null ? '—' : value
       };

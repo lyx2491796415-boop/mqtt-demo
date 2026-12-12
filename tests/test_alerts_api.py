@@ -94,3 +94,14 @@ def test_empty_result(client, tmp_path):
 
     assert body["items"] == []
     assert body["total"] == 0
+def test_count_with_since_until(client):
+    """今日告警数由 SQL 统计，不靠前端翻页。"""
+    from datetime import datetime, timedelta, timezone
+
+    start = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    end = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    body = client.get(f"/api/alerts?limit=1&since={start}&until={end}").json()
+
+    # 三条告警都是最近几分钟写入的，应该全部落在窗口内
+    assert body["total"] == 3
+    assert len(body["items"]) == 1
