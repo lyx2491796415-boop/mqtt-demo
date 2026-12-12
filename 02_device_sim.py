@@ -14,6 +14,7 @@
 import json
 import random
 import time
+import uuid
 from collections import deque
 from datetime import datetime, timezone
 from threading import Lock
@@ -38,12 +39,15 @@ def main():
     seq_lock = Lock()
     executed = set()
     execution_order = deque()
+    # 每次启动生成一个新的 boot_id：平台据此区分「重复投递」和「设备重启后 seq 归零」
+    boot_id = uuid.uuid4().hex[:8]
 
     def publish_telemetry(c):
         nonlocal seq
         with seq_lock:
             payload = {
                 "device": DEVICE_ID,
+                "boot_id": boot_id,
                 "temp": round(25 + random.random() * 3, 1),
                 "humi": round(60 + random.random() * 5, 1),
                 "seq": seq,
@@ -51,7 +55,7 @@ def main():
             }
             c.publish(TOPIC, json.dumps(payload), qos=1)
             seq += 1
-        print(f"[{time.strftime('%H:%M:%S')}] 上报 seq={payload['seq']}  "
+        print(f"[{time.strftime('%H:%M:%S')}] 上报 boot={boot_id} seq={payload['seq']}  "
               f"temp={payload['temp']}°C  humi={payload['humi']}%")
 
     def on_message(c, userdata, message):

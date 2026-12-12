@@ -62,6 +62,12 @@ def handle_message(conn, topic_str: str, payload: bytes):
               f"payload device={data['device']!r}  主题设备={device!r}")
         return None
 
+    # boot_id 标识「这台设备的这一次启动」。设备重启后 seq 会从 0 重来，
+    # 靠 boot_id 才能区分「重复投递」和「重启后的新数据」。
+    boot_id = data.get("boot_id")
+    if not isinstance(boot_id, str):
+        boot_id = ""
+
     try:
         row_id = store.save(
             conn,
@@ -69,10 +75,16 @@ def handle_message(conn, topic_str: str, payload: bytes):
             temp=data.get("temp"),
             humi=data.get("humi"),
             seq=data.get("seq"),
+            boot_id=boot_id,
         )
     except sqlite3.Error as exc:
         print(f"[失败] 入库异常: {exc}  原始主题={topic_str}")
         return None
+
+    if row_id is None:
+        print(f"[去重] seq={data.get('seq')} 已存过（boot={boot_id or '-'}），跳过")
+        return None
+
     print(f"[入库] id={row_id}  device={device}  "
           f"temp={data.get('temp')}°C  humi={data.get('humi')}%  seq={data.get('seq')}")
     return row_id

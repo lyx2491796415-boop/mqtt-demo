@@ -21,6 +21,7 @@ CREATE_SQL = """
 CREATE TABLE IF NOT EXISTS telemetry (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     device_id TEXT    NOT NULL,
+    boot_id   TEXT    NOT NULL DEFAULT '',
     ts        TEXT    NOT NULL,
     temp      REAL,
     humi      REAL,
@@ -32,6 +33,15 @@ CREATE TABLE IF NOT EXISTS telemetry (
 # 查「某设备最近 24 小时」时，不用把全表翻一遍。
 INDEX_SQL = """
 CREATE INDEX IF NOT EXISTS idx_device_ts ON telemetry (device_id, ts)
+"""
+
+# 去重：MQTT QoS 1 可能重复投递同一条消息。
+# 用 (device_id, boot_id, seq) 做唯一键——不能只用 (device_id, seq)，
+# 因为设备重启后 seq 从 0 重来，那会被误判成重复而丢掉新数据。
+# 不写 WHERE 条件：SQLite 里 NULL 互不相等，seq 为空的记录天然不冲突。
+UNIQUE_SEQ_SQL = """
+CREATE UNIQUE INDEX IF NOT EXISTS uq_device_boot_seq
+ON telemetry (device_id, boot_id, seq)
 """
 
 CREATE_DEVICES_SQL = """
@@ -65,22 +75,44 @@ def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
     conn.execute(INDEX_SQL)
     conn.execute(CREATE_DEVICES_SQL)
     conn.execute(CREATE_COMMANDS_SQL)
+
     columns = {row[1] for row in conn.execute("PRAGMA table_info(devices)")}
     if "alerted_at" not in columns:
         conn.execute("ALTER TABLE devices ADD COLUMN alerted_at TEXT DEFAULT NULL")
+
+    # 老库迁移：telemetry 原来没有 boot_id
+    tel_columns = {row[1] for row in conn.execute("PRAGMA table_info(telemetry)")}
+    if "boot_id" not in tel_columns:
+        conn.execute("ALTER TABLE telemetry ADD COLUMN boot_id TEXT NOT NULL DEFAULT ''")
+
+    conn.execute(UNIQUE_SEQ_SQL)
     conn.commit()
     return conn
 
 
-def save(conn, device_id, temp, humi=None, seq=None, ts=None) -> int:
-    """写入一条遥测记录，返回它的 id。"""
+def save(conn, device_id, temp, humi=None, seq=None, ts=None, boot_id="") -> int | None:
+    """写入一条遥测记录。
+
+    返回新记录的 id；如果是重复投递（同 device+boot_id+seq）则返回 None，
+    表示这条被跳过了。调用方据此可以区分「入库」和「去重」。
+    """
     if ts is None:
         ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
     cur = conn.execute(
-        "INSERT INTO telemetry (device_id, ts, temp, humi, seq) VALUES (?, ?, ?, ?, ?)",
-        (device_id, ts, temp, humi, seq),
+        """
+        INSERT INTO telemetry (device_id, boot_id, ts, temp, humi, seq)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(device_id, boot_id, seq) DO NOTHING
+        """,
+        (device_id, boot_id or "", ts, temp, humi, seq),
     )
+
+    if cur.rowcount == 0:
+        # 重复消息：不更新 last_seen，也不刷新告警状态
+        conn.commit()
+        return None
+
     conn.execute(
         """
         INSERT INTO devices (device_id, first_seen, last_seen)
