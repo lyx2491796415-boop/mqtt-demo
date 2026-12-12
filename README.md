@@ -27,15 +27,23 @@
 
 ### 截图
 
-| 看板与曲线 | 远程控制回执 |
-|---|---|
-| ![看板](docs/images/01-dashboard.png) | ![控制](docs/images/02-command.png) |
+**看板**：设备卡片 + 15 分钟曲线。绿色胶囊表示在线，曲线在设备离线的时间段会真实断开。
 
-| 设备离线 | 手机告警 |
-|---|---|
-| ![离线](docs/images/03-offline.png) | ![告警](docs/images/04-alert.png) |
+![看板全页](docs/images/01-dashboard.png)
 
-> 截图目录：`docs/images/`。未放图时上面的表格会显示为空白，不影响其他内容。
+**远程控制**：点「闪一下灯」，命令经 MQTT 下发，设备执行后回执，页面显示「设备已确认」。
+
+![远程控制回执](docs/images/02-command.png)
+
+**设备离线**：卡片整块变浅红、左侧红条、红色「离线」胶囊；曲线在断线处断开，不伪造连续数据。
+
+![设备离线](docs/images/03-offline.png)
+
+**手机告警**：设备超过 3 分钟没有心跳，服务端主动推送到 Telegram。
+
+![手机告警](docs/images/04-alert.png)
+
+> 截图目录：`docs/images/`
 
 ---
 
