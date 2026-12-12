@@ -80,10 +80,15 @@ def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
     if "alerted_at" not in columns:
         conn.execute("ALTER TABLE devices ADD COLUMN alerted_at TEXT DEFAULT NULL")
 
-    # 老库迁移：telemetry 原来没有 boot_id
+    # 老库迁移：telemetry 原来没有 boot_id。
+    # 不能统一填空串 —— 老数据里同一个 (device, seq) 可能有 8、9 条（设备每次重启
+    # seq 都从 0 开始），统一填空串会让唯一索引建不起来，服务直接起不来。
+    # 这里按行给一个唯一值（legacy-<id>），既保留全部历史数据，又互不冲突。
     tel_columns = {row[1] for row in conn.execute("PRAGMA table_info(telemetry)")}
     if "boot_id" not in tel_columns:
         conn.execute("ALTER TABLE telemetry ADD COLUMN boot_id TEXT NOT NULL DEFAULT ''")
+        conn.execute("UPDATE telemetry SET boot_id = 'legacy-' || id WHERE boot_id = ''")
+        conn.commit()
 
     conn.execute(UNIQUE_SEQ_SQL)
     conn.commit()
