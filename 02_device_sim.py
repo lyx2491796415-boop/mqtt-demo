@@ -17,10 +17,13 @@ import time
 import uuid
 from collections import deque
 from datetime import datetime, timezone
-from threading import Lock
+from threading import Event, Lock
+
+import paho.mqtt.client as mqtt
 
 import command
 import mqtt_client
+from outbox import Outbox
 import topic as topic_mod
 
 DEVICE_ID = "esp32-001"
@@ -44,10 +47,12 @@ def main():
     seq_lock = Lock()
     executed = set()
     execution_order = deque()
+    outbox = Outbox()
+    connected = Event()
     # 每次启动生成一个新的 boot_id：平台据此区分「重复投递」和「设备重启后 seq 归零」
     boot_id = uuid.uuid4().hex[:8]
 
-    def publish_telemetry(c):
+    def queue_telemetry():
         nonlocal seq
         with seq_lock:
             payload = {
@@ -58,13 +63,15 @@ def main():
                 "seq": seq,
                 "ts": int(time.time()),
             }
-            c.publish(TOPIC, json.dumps(payload), qos=1)
+            outbox.add(seq, json.dumps(payload))
             seq += 1
-        print(f"[{time.strftime('%H:%M:%S')}] 上报 boot={boot_id} seq={payload['seq']}  "
+        print(f"[{_stamp()}] 已缓存 boot={payload['boot_id']} seq={payload['seq']}  "
               f"temp={payload['temp']}°C  humi={payload['humi']}%")
+        if not connected.is_set():
+            print(f"[积压] 当前待发 {outbox.count()} 条")
 
     def on_message(c, userdata, message):
-        nonlocal seq
+        nonlocal seq, boot_id
         if message.topic != CMD_TOPIC:
             return
         try:
@@ -91,12 +98,14 @@ def main():
             with seq_lock:
                 print("设备重启中…")
                 seq = 0
+                # 序号重新从零开始，旧队列仍保留原来的 boot_id。
+                boot_id = uuid.uuid4().hex[:8]
             detail = "已重启"
         elif command == "blink":
             print("LED 闪一下")
             detail = "已闪灯"
         else:
-            publish_telemetry(c)
+            queue_telemetry()
             detail = "已补发一条"
 
         if len(execution_order) == 100:
@@ -115,6 +124,7 @@ def main():
     def on_connect(c, userdata, flags, reason_code, properties):
         if reason_code == 0:
             c.subscribe(CMD_TOPIC, qos=1)
+            connected.set()
             print(f"[{_stamp()}] [设备 {DEVICE_ID}] 已连接 {mqtt_client.describe(settings)}")
             print(f"[主题] {TOPIC}")
             print(f"每 {INTERVAL} 秒上报一次，按 Ctrl+C 停止\n")
@@ -122,26 +132,64 @@ def main():
             print(f"[{_stamp()}] [失败] 连接被拒，reason_code={reason_code}")
 
     def on_disconnect(c, userdata, flags, reason_code, properties):
-        # 记录断开：没有这一行，就永远无法证明「断网测试真的断过」
+        connected.clear()
         print(f"[{_stamp()}] [断开] reason_code={reason_code}，"
-              f"未发出的消息暂存在内存里，重连后会自动补发")
+              f"当前待发 {outbox.count()} 条，已保存到本地")
 
     client.on_connect = on_connect
     client.on_disconnect = on_disconnect
     client.on_message = on_message
-    client.connect(settings["host"], settings["port"], keepalive=60)
-    client.loop_start()
-    time.sleep(1)
-
+    next_sample = time.monotonic()
+    pending = None
+    pending_since = 0.0
+    sent = 0
+    replaying = False
+    ACK_TIMEOUT = 15.0        # 等 PUBACK 的上限，超时就放手重发
     try:
+        client.connect_async(settings["host"], settings["port"], keepalive=60)
+        client.loop_start()
         while True:
-            publish_telemetry(client)
-            time.sleep(INTERVAL)
+            now = time.monotonic()
+            if now >= next_sample:
+                queue_telemetry()
+                next_sample = now + INTERVAL
+
+            if pending is not None:
+                row_id, receipt = pending
+                if receipt.is_published():
+                    outbox.remove(row_id)
+                    pending = None
+                    sent += 1
+                elif now - pending_since > ACK_TIMEOUT:
+                    # PUBACK 一直不来（例如断在半路）。不能无限等，否则整个循环卡死。
+                    # 记录留在 outbox 里，下一轮重发；服务端会按 (device, boot, seq) 去重。
+                    print(f"[重试] 等待确认超时 {ACK_TIMEOUT:.0f} 秒，稍后重发")
+                    pending = None
+            if pending is None and connected.is_set() and client.is_connected():
+                rows = outbox.peek(1)
+                if rows:
+                    row = rows[0]
+                    receipt = client.publish(TOPIC, row["payload"], qos=1)
+                    if receipt.rc == mqtt.MQTT_ERR_SUCCESS:
+                        # 等 broker 的 PUBACK 再删，避免进程在发送完成前退出。
+                        pending = (row["id"], receipt)
+                        pending_since = now
+                    if receipt.rc != mqtt.MQTT_ERR_SUCCESS:
+                        print(f"[积压] 当前待发 {outbox.count()} 条")
+                elif replaying:
+                    print(f"[补发完成] 共补发 {sent} 条")
+                    replaying = False
+                    sent = 0
+            if not connected.is_set():
+                replaying = True
+                sent = 0
+            time.sleep(0.02)
     except KeyboardInterrupt:
         print("\n[停止] 设备下线")
     finally:
         client.loop_stop()
         client.disconnect()
+        outbox.close()
 
 
 if __name__ == "__main__":
