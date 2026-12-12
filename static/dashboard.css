@@ -77,7 +77,14 @@ button.card[aria-pressed=true] { border-color:var(--focus); }
 @media (max-width:767px) {
   body,.panel { padding:var(--s2); }
   .grid { grid-template-columns:1fr; }
-  .kpis div { padding:var(--s2); }
+  /* KPI 在手机上改成 2×2：4 列会把「今日告警数」挤出屏幕 */
+  .kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .kpis div { padding:var(--s2) var(--s3); }
+  .kpis div:nth-child(odd) { border-left:0; }
+  .kpis div:nth-child(n+3) { border-top:1px solid var(--border); }
+  dd { font-size:24px; }
+  /* 设备名和状态胶囊放不下时换行，不要被卡片裁掉 */
+  .card-title { flex-wrap:wrap; }
   .panel-header { flex-wrap:wrap; }
   .alerts-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .alerts-head { display:none; }
