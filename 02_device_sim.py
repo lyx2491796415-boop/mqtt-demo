@@ -33,6 +33,11 @@ COMMANDS = set(command.ALLOWED_COMMANDS)
 INTERVAL = 2          # 上报周期（秒）
 
 
+def _stamp() -> str:
+    """带秒的本地时间戳，方便对照日志定位断网窗口。"""
+    return time.strftime("%H:%M:%S")
+
+
 def main():
     client, settings = mqtt_client.build_client("device", client_id=DEVICE_ID + "-sim")
     seq = 0
@@ -110,13 +115,19 @@ def main():
     def on_connect(c, userdata, flags, reason_code, properties):
         if reason_code == 0:
             c.subscribe(CMD_TOPIC, qos=1)
-            print(f"[设备 {DEVICE_ID}] 已连接 {mqtt_client.describe(settings)}")
+            print(f"[{_stamp()}] [设备 {DEVICE_ID}] 已连接 {mqtt_client.describe(settings)}")
             print(f"[主题] {TOPIC}")
             print(f"每 {INTERVAL} 秒上报一次，按 Ctrl+C 停止\n")
         else:
-            print(f"[失败] 连接被拒，reason_code={reason_code}")
+            print(f"[{_stamp()}] [失败] 连接被拒，reason_code={reason_code}")
+
+    def on_disconnect(c, userdata, flags, reason_code, properties):
+        # 记录断开：没有这一行，就永远无法证明「断网测试真的断过」
+        print(f"[{_stamp()}] [断开] reason_code={reason_code}，"
+              f"未发出的消息暂存在内存里，重连后会自动补发")
 
     client.on_connect = on_connect
+    client.on_disconnect = on_disconnect
     client.on_message = on_message
     client.connect(settings["host"], settings["port"], keepalive=60)
     client.loop_start()

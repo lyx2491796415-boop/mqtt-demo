@@ -106,14 +106,23 @@ def handle_ack(conn, payload: bytes):
 
 def on_connect(client, userdata, flags, reason_code, properties):
     if reason_code == 0:
-        print(f"[平台] 已连接 {_connected_desc}")
+        print(f"[{_stamp()}] [平台] 已连接 {_connected_desc}")
         client.subscribe(TOPIC, qos=1)
         client.subscribe(TOPIC_ACK, qos=1)
         print(f"[订阅] {TOPIC}")
         print(f"[订阅] {TOPIC_ACK}")
         print("等待设备上报... (Ctrl+C 停止)\n")
     else:
-        print(f"[失败] 连接被拒，reason_code={reason_code}")
+        print(f"[{_stamp()}] [失败] 连接被拒，reason_code={reason_code}")
+
+
+def on_disconnect(client, userdata, flags, reason_code, properties):
+    # 断线日志：断网测试时用来证明「真的断过、断了多久」
+    print(f"[{_stamp()}] [断开] reason_code={reason_code}，等待自动重连")
+
+
+def _stamp() -> str:
+    return time.strftime("%H:%M:%S")
 
 
 def on_message(client, userdata, msg):
@@ -137,6 +146,7 @@ def main():
     _connected_desc = mqtt_client.describe(settings)
 
     client.on_connect = on_connect
+    client.on_disconnect = on_disconnect
     client.on_message = on_message
     client.connect(settings["host"], settings["port"], keepalive=60)
 
