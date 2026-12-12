@@ -5,10 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>物联网设备监控</title>
   <!-- 版本号用于强制浏览器重新下载；每次改前端把 v 加 1 -->
-  <link rel="stylesheet" href="/static/dashboard.css?v=7">
+  <link rel="stylesheet" href="/static/dashboard.css?v=8">
   <script defer src="/static/vendor/vue.global.prod.js"></script>
   <script defer src="/static/vendor/echarts.min.js"></script>
-  <script defer src="/static/dashboard.js?v=7"></script>
+  <script defer src="/static/dashboard.js?v=8"></script>
+  <script>
+    // 尽早设置主题，避免刷新时先白后黑的闪屏
+    (function () {
+      var saved = localStorage.getItem('iot-theme');
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = saved || (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
 </head>
 <body>
   <div id="app">
@@ -19,7 +28,13 @@
           <h1>物联网设备监控</h1>
           <p class="muted">最后刷新 <time>{{ refreshedAt || '尚未刷新' }}</time></p>
         </div>
-        <button class="refresh" @click="refresh" :disabled="loading">刷新</button>
+        <div class="header-actions">
+          <button class="theme-toggle" type="button" @click="toggleTheme"
+                  :aria-label="theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'">
+            {{ theme === 'dark' ? '☀ 浅色' : '☾ 深色' }}
+          </button>
+          <button class="refresh" @click="refresh" :disabled="loading">刷新</button>
+        </div>
       </header>
       <section aria-labelledby="devices-heading">
         <h2 id="devices-heading">设备</h2>

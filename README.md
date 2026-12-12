@@ -1,5 +1,7 @@
 # 不用硬件的物联网设备监控平台
 
+[![tests](https://github.com/lyx2491796415-boop/mqtt-demo/actions/workflows/tests.yml/badge.svg)](https://github.com/lyx2491796415-boop/mqtt-demo/actions/workflows/tests.yml)
+
 一个纯软件实现的物联网项目：虚拟设备通过 MQTT 上报温湿度，Python 服务接收并落库，
 判断设备在线状态，异常时推送到手机，并提供 Web 看板与远程控制。
 

@@ -1,53 +1,107 @@
+/* 颜色全部走变量：切暗色只需换一组值，不用改任何组件样式。 */
 :root {
   font-family: "Inter", "Microsoft YaHei UI", sans-serif;
-  color: #172b32;
-  background: #eff5f5;
   color-scheme: light;
+
+  --bg: #eff5f5;
+  --fg: #172b32;
+  --muted: #526970;
+  --card: #ffffff;
+  --card-border: #d5e3e5;
+  --header-border: #d7e4e5;
+  --btn-border: #d5e3e5;
+  --accent: #006659;
+  --accent-fg: #ffffff;
+  --select: #0b3d63;
+  --online-bg: #e4f5ee;
+  --online-fg: #0a6b4f;
+  --offline-bg: #fff5f4;
+  --offline-border: #f0b7b3;
+  --offline-left: #d1242f;
+  --status-bg: #fdeceb;
+  --status-fg: #a3342b;
+  --danger-border: #c98b85;
+  --danger-bg: #fff8f7;
+  --danger-fg: #8f2f26;
+  --danger-hover: #ffefec;
+
+  color: var(--fg);
+  background: var(--bg);
 }
+
+/* 暗色：只覆盖变量。对比度按 WCAG AA 调过，没有用纯黑纯白。 */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0f1618;
+  --fg: #e3edef;
+  --muted: #9ab0b6;
+  --card: #17222a;
+  --card-border: #2a3b44;
+  --header-border: #24343c;
+  --btn-border: #33474f;
+  --accent: #1f9e8a;
+  --accent-fg: #04120f;
+  --select: #7fc8f8;
+  --online-bg: #10312a;
+  --online-fg: #5fd3ab;
+  --offline-bg: #2a1517;
+  --offline-border: #5c2b2f;
+  --offline-left: #e5534b;
+  --status-bg: #3a1c1e;
+  --status-fg: #f08c84;
+  --danger-border: #6b3b37;
+  --danger-bg: #26181a;
+  --danger-fg: #f0a099;
+  --danger-hover: #331f21;
+}
+
 * { box-sizing: border-box; }
 [v-cloak] { display: none; }
-body { margin: 0; padding: 40px 24px; }
+body { margin: 0; padding: 40px 24px; background: var(--bg); color: var(--fg); }
 #app { max-width: 1100px; margin: auto; }
-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid #d7e4e5; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--header-border); }
 h1 { margin: 0 0 9px; font-size: clamp(24px, 5vw, 38px); }
 h2 { margin: 0 0 14px; font-size: 19px; overflow-wrap: anywhere; }
 p { margin: 0; }
 section { margin-top: 24px; }
 button { font: inherit; cursor: pointer; }
-button:focus-visible { outline: 3px solid #00796b; outline-offset: 3px; }
-.refresh { flex-shrink: 0; border: 0; border-radius: 8px; padding: 10px 18px; background: #006659; color: white; }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.header-actions { display: flex; gap: 10px; flex-shrink: 0; }
+.refresh, .theme-toggle { border: 0; border-radius: 8px; padding: 10px 16px; background: var(--accent); color: var(--accent-fg); }
+.theme-toggle { background: var(--card); color: var(--fg); border: 1px solid var(--btn-border); }
 .refresh:disabled { opacity: .65; cursor: wait; }
-.muted { color: #526970; font-size: 14px; }
+.muted { color: var(--muted); font-size: 14px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 14px; }
-.card, .panel, .notice { background: white; border: 1px solid #d5e3e5; border-radius: 12px; padding: 18px; }
+.card, .panel, .notice { background: var(--card); border: 1px solid var(--card-border); border-radius: 12px; padding: 18px; }
 .card { text-align: left; color: inherit; }
 /* 选中态用「外圈阴影」表示，和状态颜色（绿=在线/红=离线）完全分开，
    避免「绿色边框」被误读成「设备正常」。 */
-.card:hover { border-color: #7fb3ac; }
-.card[aria-pressed="true"] { border-color: #0b3d63; box-shadow: 0 0 0 2px #0b3d63; }
+.card:hover { border-color: var(--accent); }
+.card[aria-pressed="true"] { border-color: var(--select); box-shadow: 0 0 0 2px var(--select); }
 /* 离线：整张卡片换色调 + 红色左边框，圆角卡片上单靠一条细线会看不清。
    规则放在 [aria-pressed] 之后，保证选中时离线状态依然醒目。 */
 .card.is-offline {
-  background: #fff5f4;
-  border: 1px solid #f0b7b3;
-  border-left: 5px solid #d1242f;
+  background: var(--offline-bg);
+  border: 1px solid var(--offline-border);
+  border-left: 5px solid var(--offline-left);
   padding-left: 14px;
 }
-.card.is-offline:hover { border-color: #e08a84; border-left-color: #b91c26; }
+.card.is-offline:hover { border-color: var(--offline-left); border-left-color: var(--offline-left); }
 .card-title { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
 .card-title strong { overflow-wrap: anywhere; }
 /* 状态做成高对比胶囊徽章，不靠一个小圆点 */
 .status {
   display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
   font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
-  background: #fdeceb; color: #a3342b;
+  background: var(--status-bg); color: var(--status-fg);
 }
-.status.online { background: #e4f5ee; color: #0a6b4f; }
-.status i { width: 7px; height: 7px; border-radius: 50%; background: #c0392b; }
-.status.online i { background: #0a8a63; }
+.status.online { background: var(--online-bg); color: var(--online-fg); }
+.status i { width: 7px; height: 7px; border-radius: 50%; background: var(--status-fg); }
+.status.online i { background: var(--online-fg); }
 .metrics { display: flex; gap: 40px; margin: 16px 0; font-size: 23px; font-weight: 650; }
-.metrics small { display: block; color: #526970; font-size: 13px; font-weight: 400; }
-.metrics .unit { font-size: 14px; font-weight: 400; color: #526970; margin-left: 2px; }
+.metrics small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+.metrics .unit { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 2px; }
 .notice { margin-bottom: 12px; }
 .chart-ranges { display: flex; flex-wrap: nowrap; gap: 8px; margin-bottom: 12px; }
 .chart-ranges button {
@@ -55,29 +109,29 @@ button:focus-visible { outline: 3px solid #00796b; outline-offset: 3px; }
   min-width: 40px;
   padding: 0 10px;
   white-space: nowrap;
-  border: 1px solid #d5e3e5;
+  border: 1px solid var(--btn-border);
   border-radius: 8px;
-  background: white;
+  background: var(--card);
   color: inherit;
   font-size: 14px;
 }
 .chart-ranges button[aria-pressed="true"] {
-  background: #006659;
-  border-color: #006659;
-  color: white;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
 }
 /* 远程控制按钮：红棕色调，和曲线切换区分开，提示「会真的动设备」 */
 .commands { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
 .commands button {
   min-height: 40px;
   padding: 0 16px;
-  border: 1px solid #c98b85;
+  border: 1px solid var(--danger-border);
   border-radius: 8px;
-  background: #fff8f7;
-  color: #8f2f26;
+  background: var(--danger-bg);
+  color: var(--danger-fg);
   font-size: 14px;
 }
-.commands button:hover { background: #ffefec; }
+.commands button:hover { background: var(--danger-hover); }
 .commands button:disabled { opacity: .5; }
 .command-status { margin-bottom: 10px; }
 .plot { height: 340px; width: 100%; }

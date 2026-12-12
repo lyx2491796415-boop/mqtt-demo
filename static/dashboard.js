@@ -16,6 +16,7 @@ if (!window.Vue) {
       const pointCount = ref(0);
       const sending = ref(false);
       const commandStatus = ref('');
+      const theme = ref(document.documentElement.getAttribute('data-theme') || 'light');
       const commands = [
         { name: 'reboot', label: '重启设备' },
         { name: 'blink', label: '闪一下灯' },
@@ -95,18 +96,37 @@ if (!window.Vue) {
           const tempData = buildSeries(items, row => row.temp, gapSeconds);
           const humiData = buildSeries(items, row => row.humi, gapSeconds);
           pointCount.value = items.length;
+          // 图表颜色跟随主题：暗色下坐标轴文字和提示框要反色，否则看不清
+          const isDark = theme.value === 'dark';
+          const axisColor = isDark ? '#9ab0b6' : '#526970';
+          const textColor = isDark ? '#e3edef' : '#172b32';
+          const tempColor = isDark ? '#3ddc97' : '#00796b';
+          const humiColor = isDark ? '#7aa8ff' : '#315fbd';
+          const axisLine = { lineStyle: { color: isDark ? '#2a3b44' : '#d5e3e5' } };
+          const axisLabel = { color: axisColor };
+
           chart.setOption({
-            tooltip: { trigger: 'axis' },
-            legend: { data: ['温度', '湿度'] },
+            backgroundColor: 'transparent',
+            tooltip: {
+              trigger: 'axis',
+              backgroundColor: isDark ? '#17222a' : '#ffffff',
+              borderColor: isDark ? '#2a3b44' : '#d5e3e5',
+              textStyle: { color: textColor }
+            },
+            legend: { data: ['温度', '湿度'], textStyle: { color: textColor } },
             grid: { left: 52, right: 52, bottom: 36, top: 58 },
-            xAxis: { type: 'time' },
-            yAxis: [{ type: 'value', name: '温度 °C', scale: true },
-                    { type: 'value', name: '湿度 %', scale: true }],
+            xAxis: { type: 'time', axisLine, axisLabel, splitLine: axisLine },
+            yAxis: [
+              { type: 'value', name: '温度 °C', scale: true, axisLine, axisLabel,
+                nameTextStyle: { color: axisColor }, splitLine: axisLine },
+              { type: 'value', name: '湿度 %', scale: true, axisLine, axisLabel,
+                nameTextStyle: { color: axisColor }, splitLine: axisLine }
+            ],
             series: [
               { name: '温度', type: 'line', showSymbol: items.length <= 100, symbolSize: 5, connectNulls: false, ...sampling,
-                data: tempData, color: '#00796b' },
+                data: tempData, color: tempColor },
               { name: '湿度', type: 'line', showSymbol: items.length <= 100, symbolSize: 5, connectNulls: false, yAxisIndex: 1, ...sampling,
-                data: humiData, color: '#315fbd' }
+                data: humiData, color: humiColor }
             ]
           }, true);
           truncated.value = result.truncated;
@@ -154,6 +174,19 @@ if (!window.Vue) {
         }
       }
 
+      // 主题切换：写进 data-theme 和 localStorage，刷新后保持。
+      // ECharts 的颜色写在配置里，切主题要重画一次曲线，否则还是旧配色。
+      function toggleTheme() {
+        theme.value = theme.value === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', theme.value);
+        localStorage.setItem('iot-theme', theme.value);
+        if (selected.value && chart) {
+          chart.dispose();
+          chart = null;
+          select(selected.value);
+        }
+      }
+
       function changeRange(range) {
         activeRange.value = range;
         select(selected.value);
@@ -181,6 +214,7 @@ if (!window.Vue) {
         devices, loading, error, refreshedAt, selected, historyMessage, plot, select, relative,
         ranges, activeRange, changeRange, truncated, pointCount,
         commands, send, sending, commandStatus,
+        theme, toggleTheme,
         refresh: () => { clearTimeout(timer); refresh(); },
         reading: (value) => value == null ? '—' : value
       };
